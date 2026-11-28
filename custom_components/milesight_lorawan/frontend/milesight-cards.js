@@ -9937,10 +9937,11 @@
     { key: "__qr", x: 280, y: 160, w: 100, h: 100 },
   ];
   const DS3604_T2 = [
-    { key: "title", x: 0, y: 0, w: 400, h: 50, size: 28, fg: 0, bg: 2, align: 1, bold: true },
-    { key: "headline", x: 12, y: 64, w: 376, h: 52, size: 30, fg: 2, align: 1, bold: true },
-    { key: "reading", x: 12, y: 126, w: 376, h: 40, size: 25, fg: 1, align: 1 },
-    { key: "message", x: 18, y: 174, w: 364, h: 74, size: 20, fg: 1, align: 1, multi: true },
+    { key: "title", x: 0, y: 0, w: 400, h: 48, size: 28, fg: 0, bg: 2, align: 1, bold: true },
+    { key: "headline", x: 12, y: 58, w: 376, h: 48, size: 29, fg: 2, align: 1, bold: true },
+    { key: "reading", x: 12, y: 112, w: 376, h: 34, size: 24, fg: 1, align: 1 },
+    { key: "held", x: 12, y: 150, w: 376, h: 26, size: 18, fg: 2, align: 1, bold: true },
+    { key: "message", x: 18, y: 184, w: 364, h: 64, size: 19, fg: 1, align: 1, multi: true },
     { key: "help", x: 16, y: 268, w: 368, h: 26, size: 16, fg: 1, align: 1 },
   ];
   const DS3604_COL = { 0: "#ffffff", 1: "#171717", 2: "#c62828" };
@@ -10529,12 +10530,15 @@
       const kind = d.warn_kind || "noise";
       const kindSel = h("label", { class: "pfl", style: { flex: "1 1 160px" } }, [h("span", {}, "Preview as"),
         h("select", { class: "pfi", oninput: set("warn_kind") }, [["noise", "Noise too high"], ["occupancy", "Too many guests"], ["custom", "Custom notice"]].map(([v, l]) => h("option", Object.assign({ value: v }, v === kind ? { selected: true } : {}), l)))]);
-      const demoVal = kind === "noise" ? 82 : kind === "occupancy" ? (num(d.max_guests) ? num(d.max_guests) + 1 : 4) : null;
-      const demoLim = kind === "noise" ? (num(d.noise_limit) || 70) : kind === "occupancy" ? (num(d.max_guests) || 2) : null;
-      // WS302 sound sensors in this property's area → the auto-switch source
+      // WS302 sound sensors in this property's area → the auto-switch source + the live reading for the preview
       const S = (this._hass && this._hass.states) || {};
       const sounds = Object.keys(S).filter((id) => { const a = S[id].attributes; return a && a.milesight_role === "sound_monitor" && areas.some((x) => areaEq(a.area, x)); }).sort();
       const nsCur = d.noise_source || "";
+      const srcId0 = nsCur || sounds[0] || null;
+      const srcA0 = srcId0 && S[srcId0] ? S[srcId0].attributes : null;
+      const liveDb = srcA0 ? num(srcA0.level) : null, heldS = srcA0 ? num(srcA0.flow_s) : null;
+      const demoVal = kind === "noise" ? (liveDb != null ? liveDb : 55) : kind === "occupancy" ? (num(d.max_guests) ? num(d.max_guests) + 1 : 4) : null;
+      const demoLim = kind === "noise" ? (num(d.noise_limit) || 70) : kind === "occupancy" ? (num(d.max_guests) || 2) : null;
       const nsSel = h("label", { class: "pfl", style: { flex: "2 1 240px" } }, [h("span", {}, "Noise source (WS302) for auto-switch"),
         h("select", { class: "pfi", oninput: set("noise_source") }, [["", sounds.length ? "Any WS302 in this area" : "No WS302 found in this area"]].concat(sounds.map((id) => [id, (S[id].attributes.device || id)])).map(([v, l]) => h("option", Object.assign({ value: v }, v === nsCur ? { selected: true } : {}), l)))]);
       const autoToggle = h("label", { class: "pfl", style: { flex: "1 1 180px" } }, [h("span", {}, "Auto-switch on noise"),
@@ -10567,7 +10571,7 @@
             h("label", { class: "pfl", style: { flex: "1 1 100%" } }, [h("span", {}, "Custom headline (for the 'Custom notice' kind)"),
               h("input", { class: "pfi", type: "text", placeholder: "PLEASE TAKE NOTE", value: d.warn_headline == null ? "" : String(d.warn_headline), oninput: set("warn_headline") })]),
           ]),
-          h("div", { class: "pdprev" }, [h("div", { class: "pdpl" }, "Template 2 — live preview"), h("div", { class: "pvwrap" }, this._warningPreview(d, kind, demoVal, demoLim))]),
+          h("div", { class: "pdprev" }, [h("div", { class: "pdpl" }, "Template 2 — live preview"), h("div", { class: "pvwrap" }, this._warningPreview(d, kind, demoVal, demoLim, kind === "noise" ? heldS : null))]),
         ]),
         h("div", { class: "pfbtns" }, [
           h("button", { class: "pfb primary", onclick: () => this._pushWarning(areas, kind, demoVal, demoLim) }, "⚠ Show warning now (3 beeps)"),
@@ -10592,7 +10596,16 @@
       const box = root.querySelector(".pvwrap"); if (!box) return;
       const d = this._draft || {}, tab = this._dispTab || 1;
       if (tab === 1) { const b = this._booking(this._bookingKey(), areas) || {}; box.replaceChildren(this._welcomePreview(d, b.name, d.checkout_time || this._timeOf(b.departure))); }
-      else { const kind = d.warn_kind || "noise"; const dv = kind === "noise" ? 82 : kind === "occupancy" ? (num(d.max_guests) ? num(d.max_guests) + 1 : 4) : null; const dl = kind === "noise" ? (num(d.noise_limit) || 70) : kind === "occupancy" ? (num(d.max_guests) || 2) : null; box.replaceChildren(this._warningPreview(d, kind, dv, dl)); }
+      else {
+        const S = (this._hass && this._hass.states) || {};
+        const sounds = Object.keys(S).filter((id) => { const a = S[id].attributes; return a && a.milesight_role === "sound_monitor" && areas.some((x) => areaEq(a.area, x)); }).sort();
+        const srcA = (d.noise_source || sounds[0]) && S[d.noise_source || sounds[0]] ? S[d.noise_source || sounds[0]].attributes : null;
+        const liveDb = srcA ? num(srcA.level) : null, heldS = srcA ? num(srcA.flow_s) : null;
+        const kind = d.warn_kind || "noise";
+        const dv = kind === "noise" ? (liveDb != null ? liveDb : 55) : kind === "occupancy" ? (num(d.max_guests) ? num(d.max_guests) + 1 : 4) : null;
+        const dl = kind === "noise" ? (num(d.noise_limit) || 70) : kind === "occupancy" ? (num(d.max_guests) || 2) : null;
+        box.replaceChildren(this._warningPreview(d, kind, dv, dl, kind === "noise" ? heldS : null));
+      }
     }
     // Faithful DS3604 render: draws each element at its real template coordinates, colour, size, weight & alignment.
     _tmplSVG(geo, vals, deco) {
@@ -10633,14 +10646,17 @@
       return this._tmplSVG(DS3604_T1, vals, underline);
     }
     // Template 2 — the warning screen (noise / occupancy over the limit)
-    _warningPreview(d, kind, value, limit) {
+    _warningPreview(d, kind, value, limit, heldS) {
       kind = kind || "noise";
-      let headline = "", reading = "";
-      if (kind === "noise") { headline = "TOO MUCH NOISE"; reading = (value != null ? Math.round(value) + " dB" : "") + (limit != null ? "  ·  limit " + Math.round(limit) : ""); }
-      else if (kind === "occupancy") { headline = "TOO MANY GUESTS"; reading = (value != null ? value + " inside" : "") + (limit != null ? "  ·  max " + limit : ""); }
+      let headline = "", reading = "", held = "";
+      if (kind === "noise") {
+        headline = "TOO MUCH NOISE";
+        reading = (value != null ? Math.round(value) + " dB" : "") + (limit != null ? "  ·  limit " + Math.round(limit) : "");
+        if (heldS != null && heldS >= 60) held = "Loud for " + _flowDur(heldS);
+      } else if (kind === "occupancy") { headline = "TOO MANY GUESTS"; reading = (value != null ? value + " inside" : "") + (limit != null ? "  ·  max " + limit : ""); }
       else { headline = (d.warn_headline || "PLEASE TAKE NOTE"); reading = ""; }
       const vals = {
-        title: (d.warn_title || "NOTICE"), headline, reading: reading.replace(/^\s*·\s*/, ""),
+        title: (d.warn_title || "NOTICE"), headline, reading: reading.replace(/^\s*·\s*/, ""), held,
         message: d.warn_message || (kind === "noise" ? "Please keep it down — quiet hours apply." : kind === "occupancy" ? "This booking is over its guest limit." : ""),
         help: d.host_contact ? "Help: " + d.host_contact : "",
       };

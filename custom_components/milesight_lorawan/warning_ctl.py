@@ -1,20 +1,26 @@
 """Auto-switch a DS3604 to its warning template (Template 2) when a property's WS302 gets too loud, and back to
 the welcome card (Template 1) when it quiets down again.
 
-The link is per-property: the host picks a WS302 (or any WS302 in the area) and a dB limit in the Guest-display
-→ Template 2 editor and turns on "Auto-switch on noise". We watch that sensor's level and, crossing the limit
-(with a few dB of hysteresis so it doesn't flap), push Template 2 + three beeps; when it falls back below the
-limit we re-push the welcome card and switch back to Template 1.
+Robustness notes (this chases a few real-world failure modes):
+  * It evaluates on every state change of the linked WS302 AND on a slow timer, so a missed event still reconciles.
+  * It reconciles against the DS3604's *actual* current template (not just its own memory), so it recovers even if
+    the display was changed some other way (e.g. a manual "Show warning now").
+  * It evaluates once immediately when (re)configured, so an already-loud room fires right away.
+  * It logs at INFO when it arms / switches, so the behaviour is visible in the HA log.
 """
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any
 
 from .const import CONF_ENTRY_TYPE, DOMAIN, ENTRY_TYPE_DEVICE
 
+_LOGGER = logging.getLogger(__name__)
+
 HYSTERESIS_DB = 5.0        # must drop this far below the limit before we switch back
 DEFAULT_LIMIT = 70.0
+RECHECK_SECONDS = 90       # safety-net re-evaluation
 
 
 def _num(v: Any) -> float | None:
@@ -35,14 +41,16 @@ class WarningController:
         self.hass = hass
         self.store = store
         self._unsub = None
+        self._untimer = None
         self._map: dict[str, tuple[str, float]] = {}   # entity_id -> (area, limit)
-        self._warn: dict[str, bool] = {}               # area -> currently warning
+        self._warn: dict[str, bool] = {}               # area -> last desired state (loud or not)
         self._busy: set[str] = set()
 
     def shutdown(self) -> None:
-        if self._unsub:
-            self._unsub()
-            self._unsub = None
+        for u in (self._unsub, self._untimer):
+            if u:
+                u()
+        self._unsub = self._untimer = None
 
     def _auto_source(self, area: str) -> str | None:
         for st in self.hass.states.async_all("sensor"):
@@ -52,21 +60,31 @@ class WarningController:
         return None
 
     def reconfigure(self) -> None:
-        """(Re)build the watch list from the current per-property display config."""
-        from homeassistant.helpers.event import async_track_state_change_event
+        """(Re)build the watch list from the current per-property display config, then evaluate once."""
+        from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+        from datetime import timedelta
         self._map = {}
         for area, c in (self.store.config_all() or {}).items():
             if not c.get("warn_auto"):
                 continue
             src = c.get("noise_source") or self._auto_source(area)
             if not src:
+                _LOGGER.info("DS3604 noise auto-switch: '%s' is on but no WS302 source was found", area)
                 continue
             self._map[src] = (area, _num(c.get("noise_limit")) or DEFAULT_LIMIT)
         if self._unsub:
             self._unsub()
             self._unsub = None
+        if self._untimer:
+            self._untimer()
+            self._untimer = None
         if self._map:
             self._unsub = async_track_state_change_event(self.hass, list(self._map), self._on_change)
+            self._untimer = async_track_time_interval(self.hass, self._tick, timedelta(seconds=RECHECK_SECONDS))
+            _LOGGER.info("DS3604 noise auto-switch armed for: %s", ", ".join(f"{a} ({src} ≥ {lim:g} dB)"
+                         for src, (a, lim) in self._map.items()))
+            for src in self._map:
+                self._evaluate(src)
 
     def _displays_in(self, area: str) -> list:
         out = []
@@ -84,55 +102,76 @@ class WarningController:
         return out
 
     def _on_change(self, event) -> None:
-        new = event.data.get("new_state")
-        if new is None:
-            return
-        area, limit = self._map.get(new.entity_id, (None, None))
+        eid = event.data.get("entity_id")
+        if eid in self._map:
+            self._evaluate(eid)
+
+    def _tick(self, _now) -> None:
+        for src in list(self._map):
+            self._evaluate(src)
+
+    def _evaluate(self, entity_id: str) -> None:
+        area, limit = self._map.get(entity_id, (None, None))
         if area is None:
             return
-        level = _num(new.attributes.get("level"))
+        st = self.hass.states.get(entity_id)
+        if st is None:
+            return
+        a = st.attributes
+        level = _num(a.get("level"))
         if level is None:
-            level = _num(new.state)
-        # The WS302 raises its own sustained-noise alarm (`alert`, shown as "Too loud / Left running"). Treat that,
-        # or a level over the host's dB limit, as "too loud" — so the switch fires on the alarm the host can see.
-        alert = bool(new.attributes.get("alert"))
-        loud = alert or (level is not None and level >= limit)
-        warning = self._warn.get(area, False)
-        if not warning and loud:
-            self._switch(area, level if level is not None else limit, limit, True)
-        elif warning and not alert and (level is None or level <= limit - HYSTERESIS_DB):
-            self._switch(area, level if level is not None else 0.0, limit, False)
+            level = _num(st.state)
+        alert = bool(a.get("alert"))
+        held_s = a.get("flow_s")
+        # hysteresis: once "loud", stay loud until it drops a margin below the limit and the sustained alarm clears
+        prev = self._warn.get(area, False)
+        if prev:
+            desired = alert or (level is not None and level > limit - HYSTERESIS_DB)
+        else:
+            desired = alert or (level is not None and level >= limit)
+        self._warn[area] = desired
+        self._reconcile(area, level, limit, held_s, desired)
 
-    def _switch(self, area: str, level: float, limit: float, on: bool) -> None:
+    def _reconcile(self, area: str, level: float | None, limit: float, held_s: Any, warn: bool) -> None:
         if area in self._busy:
             return
-        self._warn[area] = on
+        displays = self._displays_in(area)
+        # only act where the device is not already on the template we want
+        todo = []
+        for rt in displays:
+            try:
+                current = int(rt.raw.get("current_template_id") or 1)
+            except (TypeError, ValueError):
+                current = 1
+            if warn and current != 2:
+                todo.append((rt, True))
+            elif not warn and current == 2:
+                todo.append((rt, False))
+        if not todo:
+            return
         self._busy.add(area)
-        self.hass.async_create_task(self._apply(area, level, limit, on))
+        self.hass.async_create_task(self._apply(area, level, limit, held_s, todo))
 
-    async def _apply(self, area: str, level: float, limit: float, on: bool) -> None:
+    async def _apply(self, area: str, level: float | None, limit: float, held_s: Any, todo: list) -> None:
         from .rental_display import build_warning_template, build_welcome_template
         try:
             cfg = self.store.get_config(area) or {}
-            displays = self._displays_in(area)
-            if on:
-                blocks = build_warning_template("noise", level, limit, cfg)
-                for rt in displays:
-                    try:
+            for rt, on in todo:
+                try:
+                    if on:
+                        blocks = build_warning_template("noise", level if level is not None else limit, limit, cfg, held_s)
                         await rt.async_display(2, blocks, show=True, refresh=True, beeps=3)
                         rt.meta["_warn_active"] = True
-                        rt._publish(time.time())
-                    except Exception:  # noqa: BLE001
-                        pass
-            else:
-                booking = self.store.booking_for(area)
-                blocks = build_welcome_template(booking, cfg)
-                for rt in displays:
-                    try:
+                        _LOGGER.info("DS3604 noise auto-switch: %s → WARNING (%s dB ≥ %g)", area,
+                                     round(level) if level is not None else "?", limit)
+                    else:
+                        booking = self.store.booking_for(area)
+                        blocks = build_welcome_template(booking, cfg)
                         await rt.async_display(1, blocks, show=True, refresh=True, only_changed=True)
                         rt.meta["_warn_active"] = False
-                        rt._publish(time.time())
-                    except Exception:  # noqa: BLE001
-                        pass
+                        _LOGGER.info("DS3604 noise auto-switch: %s → welcome (quiet)", area)
+                    rt._publish(time.time())
+                except Exception:  # noqa: BLE001
+                    _LOGGER.warning("DS3604 noise auto-switch: push failed for %s", area, exc_info=True)
         finally:
             self._busy.discard(area)

@@ -1597,9 +1597,11 @@ def test_rental_display():
                                     "host_contact": "Sam 0401"})
     assert cfg2["noise_limit"] == 70.0 and cfg2["max_guests"] == 2.0
     assert cfg2["noise_source"] == "sensor.ws302_lounge" and cfg2["warn_auto"] == 1
-    wn = rd.build_warning_template("noise", 82, 70, cfg2)
+    assert rd.fmt_duration(5100) == "1h 25m" and rd.fmt_duration(320) == "5m" and rd.fmt_duration(45) == "45s"
+    wn = rd.build_warning_template("noise", 53, 35, cfg2, held_s=5100)
     assert wn["text_1"] == "NOTICE" and wn["text_2"] == "TOO MUCH NOISE"
-    assert wn["text_3"] == "82 dB  ·  limit 70" and wn["text_4"] == "Keep it down" and wn["text_5"] == "Help: Sam 0401"
+    assert wn["text_3"] == "53 dB  ·  limit 35" and wn["text_4"] == "Loud for 1h 25m"       # live dB + sustained time
+    assert wn["text_5"] == "Keep it down" and wn["text_6"] == "Help: Sam 0401"
     wo = rd.build_warning_template("occupancy", 4, 2, cfg2)
     assert wo["text_2"] == "TOO MANY GUESTS" and wo["text_3"] == "4 inside  ·  max 2"
     wc = rd.build_warning_template("custom", None, None, {"warn_headline": "QUIET PLEASE"})

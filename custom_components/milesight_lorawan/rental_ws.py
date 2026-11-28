@@ -114,6 +114,19 @@ async def ws_push_display(hass: HomeAssistant, connection, msg: dict) -> None:
     connection.send_result(msg["id"], {"ok": pushed > 0, "pushed": pushed, "errors": errors, "config": config})
 
 
+def _area_eq(a, b) -> bool:
+    return str(a or "").strip().casefold() == str(b or "").strip().casefold()
+
+
+def _sound_in_area(hass: HomeAssistant, area: str):
+    """The WS302 sound role (attributes) in this property's area, if any — for the live dB and sustained time."""
+    for st in hass.states.async_all("sensor"):
+        a = st.attributes
+        if a.get("milesight_role") == "sound_monitor" and _area_eq(a.get("area"), area):
+            return a
+    return None
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/rental/push_warning",
                                   vol.Required("area"): str, vol.Optional("kind"): str,
                                   vol.Optional("value"): vol.Any(int, float, None),
@@ -122,13 +135,21 @@ async def ws_push_display(hass: HomeAssistant, connection, msg: dict) -> None:
 @websocket_api.async_response
 async def ws_push_warning(hass: HomeAssistant, connection, msg: dict) -> None:
     """Compose the template-2 warning (noise / occupancy over the limit) and show it on the DS3604(s) in this
-    area, with a triple beep."""
+    area, with a triple beep. The live dB and sustained time come from the property's WS302."""
     from .const import CONF_ENTRY_TYPE, ENTRY_TYPE_DEVICE
     from .rental_display import build_warning_template
     store = _store(hass)
     area = msg["area"]
     config = (store.get_config(area) if store else {}) or {}
-    blocks = build_warning_template(msg.get("kind"), msg.get("value"), msg.get("limit"), config)
+    kind = msg.get("kind") or "noise"
+    value, limit, held_s = msg.get("value"), msg.get("limit"), None
+    snd = _sound_in_area(hass, area)
+    if kind == "noise" and snd is not None:            # always use the real reading, never a placeholder
+        value = snd.get("level")
+        held_s = snd.get("flow_s")
+        if limit is None:
+            limit = snd.get("noise_limit") or config.get("noise_limit")
+    blocks = build_warning_template(kind, value, limit, config, held_s)
     beeps = int(msg.get("beeps", 3) or 0)
     pushed, errors = 0, []
     for e in hass.config_entries.async_entries(DOMAIN):

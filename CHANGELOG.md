@@ -2,6 +2,19 @@
 
 All notable changes to this integration. Versions follow the GitHub releases / HACS updates.
 
+## 0.186.0
+- **Auto-switch made reliable, both directions.** The controller now re-checks on a timer, evaluates once the
+  moment it's armed, and — crucially — reconciles against the DS3604's *actual* current template, so it switches
+  to the warning when it goes loud and back to the welcome card when it quiets, even recovering a display that
+  was changed some other way. It logs when it arms and switches (look for "DS3604 noise auto-switch" in the HA
+  log) so you can see it working.
+- **One threshold everywhere.** A rental-noise WS302 now uses the Template-2 **Noise limit (dB)** as its
+  threshold, so the sensor's "Too loud" alarm, the Party & smoking watch, and the display auto-switch all agree.
+- **Live dB on the display — no more hardcoded 82.** Both the auto-switch and the manual "Show warning now"
+  button send the WS302's real reading, e.g. "53 dB · limit 35".
+- **Sustained-noise time on the warning screen:** a new line, "Loud for 1h 25m". (Add a `text_4` element to your
+  device's Template 2 for it; help moves to `text_6` — see the layout note below.)
+
 ## 0.185.0
 - **Auto-switch now fires on the WS302's own noise alarm, not just a 70 dB spike.** The sustained-noise alarm
   you see on the sound card (53 dB held for 1h 25m) now flips the display to the warning template (and back when

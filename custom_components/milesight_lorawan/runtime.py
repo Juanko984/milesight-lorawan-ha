@@ -1769,7 +1769,16 @@ class DeviceRuntime:
             vals = sorted(x[1] for x in hist)
             learned = vals[max(0, int(len(vals) * 0.15) - 1)]    # ~15th percentile = the quiet floor
         baseline = manual if manual is not None else learned
-        threshold = round(baseline + margin, 1) if baseline is not None else None
+        # A rental-noise sensor uses the host's single Template-2 "Noise limit (dB)" as its threshold, so the
+        # sensor alarm, the party watch and the display auto-switch all agree. Otherwise: learned baseline + margin.
+        noise_limit = None
+        if "noise" in (self._pkey or ""):
+            try:
+                lv = self._guest_display_cfg(self._area()).get("noise_limit")
+                noise_limit = float(lv) if lv not in (None, "") else None
+            except (TypeError, ValueError):
+                noise_limit = None
+        threshold = round(noise_limit, 1) if noise_limit is not None else (round(baseline + margin, 1) if baseline is not None else None)
         flowing = threshold is not None and now_db >= threshold
         since = self.meta.get("_snd_flow_since")
         if flowing:
@@ -1783,7 +1792,7 @@ class DeviceRuntime:
             "milesight_role": "sound_monitor", "device": self.entry.title, "area": self._area(), "purpose": self._pkey,
             "model": self.model.key, "level": now_db, "current": level, "laeq": laeq, "max": smax,
             "baseline": None if baseline is None else round(baseline, 1), "threshold": threshold,
-            "margin": margin, "minutes": minutes, "manual_baseline": manual is not None,
+            "noise_limit": noise_limit, "margin": margin, "minutes": minutes, "manual_baseline": manual is not None,
             "flowing": flowing, "flow_since": since, "flow_s": round(dur), "alert": alert,
             "weighting": v.get("sound_weighting"), "last_seen": self.meta.get("last_seen"),
         }

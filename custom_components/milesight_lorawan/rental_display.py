@@ -114,21 +114,37 @@ def build_welcome_template(booking: dict | None, config: dict | None) -> dict:
     return blocks
 
 
-def build_warning_template(kind: str | None, value: Any = None, limit: Any = None, config: dict | None = None) -> dict:
+def fmt_duration(seconds: Any) -> str:
+    try:
+        s = int(seconds or 0)
+    except (TypeError, ValueError):
+        return ""
+    if s < 60:
+        return f"{s}s"
+    m = s // 60
+    if m < 60:
+        return f"{m}m"
+    return f"{m // 60}h {m % 60:02d}m"
+
+
+def build_warning_template(kind: str | None, value: Any = None, limit: Any = None, config: dict | None = None,
+                           held_s: Any = None) -> dict:
     """Blocks for template 2 — the warning screen shown when noise / occupancy goes over the limit.
 
     Device template-2 text elements (set these up once in the Milesight tool to match):
       text_1  title banner        — "NOTICE" (white on red)
       text_2  headline            — "TOO MUCH NOISE" / "TOO MANY GUESTS"
-      text_3  reading             — "82 dB  ·  limit 70"
-      text_4  message             — host's note (quiet hours, max guests, …)
-      text_5  help / host contact
+      text_3  reading             — "53 dB  ·  limit 35"   (the live dB and the host's limit)
+      text_4  sustained time      — "Loud for 1h 25m"
+      text_5  message             — host's note (quiet hours, max guests, …)
+      text_6  help / host contact
     """
     c = config or {}
     k = (kind or "custom").lower()
     title = (c.get("warn_title") or "NOTICE").strip()[:18]
     host = (c.get("host_contact") or "").strip()
     msg = (c.get("warn_message") or "").strip()
+    held = ""
     if k == "noise":
         headline = "TOO MUCH NOISE"
         reading = (f"{round(float(value))} dB" if value is not None else "")
@@ -136,6 +152,9 @@ def build_warning_template(kind: str | None, value: Any = None, limit: Any = Non
             reading = (reading + f"  ·  limit {round(float(limit))}").strip("  ·  ")
         if not msg:
             msg = "Please keep it down — quiet hours apply."
+        d = fmt_duration(held_s)
+        if d:
+            held = f"Loud for {d}"
     elif k == "occupancy":
         headline = "TOO MANY GUESTS"
         reading = ""
@@ -148,14 +167,16 @@ def build_warning_template(kind: str | None, value: Any = None, limit: Any = Non
     else:
         headline = (c.get("warn_headline") or "PLEASE TAKE NOTE").strip()[:24]
         reading = ""
-    blocks = {k2: "" for k2 in ("text_1", "text_2", "text_3", "text_4", "text_5")}
+    blocks = {k2: "" for k2 in ("text_1", "text_2", "text_3", "text_4", "text_5", "text_6")}
     blocks["text_1"] = title
     blocks["text_2"] = headline[:24]
     blocks["text_3"] = reading[:28]
+    if held:
+        blocks["text_4"] = held[:28]
     if msg:
-        blocks["text_4"] = msg[:120]
+        blocks["text_5"] = msg[:120]
     if host:
-        blocks["text_5"] = f"Help: {host}"[:40]
+        blocks["text_6"] = f"Help: {host}"[:40]
     return blocks
 
 
