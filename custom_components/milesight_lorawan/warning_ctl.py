@@ -93,13 +93,15 @@ class WarningController:
         level = _num(new.attributes.get("level"))
         if level is None:
             level = _num(new.state)
-        if level is None:
-            return
+        # The WS302 raises its own sustained-noise alarm (`alert`, shown as "Too loud / Left running"). Treat that,
+        # or a level over the host's dB limit, as "too loud" — so the switch fires on the alarm the host can see.
+        alert = bool(new.attributes.get("alert"))
+        loud = alert or (level is not None and level >= limit)
         warning = self._warn.get(area, False)
-        if not warning and level >= limit:
-            self._switch(area, level, limit, True)
-        elif warning and level <= limit - HYSTERESIS_DB:
-            self._switch(area, level, limit, False)
+        if not warning and loud:
+            self._switch(area, level if level is not None else limit, limit, True)
+        elif warning and not alert and (level is None or level <= limit - HYSTERESIS_DB):
+            self._switch(area, level if level is not None else 0.0, limit, False)
 
     def _switch(self, area: str, level: float, limit: float, on: bool) -> None:
         if area in self._busy:
@@ -123,7 +125,7 @@ class WarningController:
                     except Exception:  # noqa: BLE001
                         pass
             else:
-                booking = self.store.get(area)
+                booking = self.store.booking_for(area)
                 blocks = build_welcome_template(booking, cfg)
                 for rt in displays:
                     try:

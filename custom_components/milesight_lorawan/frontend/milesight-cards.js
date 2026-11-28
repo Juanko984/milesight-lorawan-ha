@@ -6592,6 +6592,7 @@
     _block(st) {
       const a = st.attributes, roleId = st.entity_id, db = num(a.level);
       const tone = a.alert ? "bad" : a.flowing ? "warn" : "ok";
+      const isNoise = /noise/.test(String(a.purpose || ""));   // rental noise/nuisance → noise framing, not water-flow
       const head = h("div", { class: "ahd" }, [
         h("div", { class: "aic", style: a.alert ? { background: "color-mix(in srgb,var(--ms-bad) 16%,transparent)", color: "var(--ms-bad)" } : {} }, [h("ha-icon", { icon: "mdi:volume-high" })]),
         h("div", { class: "ahl" }, [h("div", { class: "ahn" }, esc(a.device || "Sound")),
@@ -6602,13 +6603,13 @@
         h("div", {}, [h("div", { class: "sdbig" + (a.alert ? " bad" : "") }, [db == null ? "—" : String(db.toFixed(1)), h("small", {}, " dBA")]),
           h("div", { class: "sdbase" }, a.baseline == null ? "learning baseline…" : ["baseline " + a.baseline + " dB", a.manual_baseline ? " (set)" : "", a.margin != null ? " · +" + a.margin + " dB" : ""])]),
         h("div", { class: "sdst" }, [
-          h("span", { class: "sds " + tone }, [h("span", { class: "d" }), a.alert ? "Left running!" : a.flowing ? "Water flowing" : "Quiet"]),
-          a.flowing && a.flow_s ? h("div", { class: "sddur" }, "continuous for " + _flowDur(a.flow_s)) : null]),
+          h("span", { class: "sds " + tone }, [h("span", { class: "d" }), a.alert ? (isNoise ? "Too loud!" : "Left running!") : a.flowing ? (isNoise ? "Loud" : "Water flowing") : "Quiet"]),
+          a.flowing && a.flow_s ? h("div", { class: "sddur" }, (isNoise ? "loud for " : "continuous for ") + _flowDur(a.flow_s)) : null]),
       ]);
       const tiles = h("div", { class: "sdtiles" }, [
         h("div", { class: "sdtile" }, [h("div", { class: "v" }, _airFmt(a.laeq, "dB")), h("div", { class: "k" }, "LAeq")]),
         h("div", { class: "sdtile" }, [h("div", { class: "v" }, _airFmt(a.max, "dB")), h("div", { class: "k" }, "max today")]),
-        h("div", { class: "sdtile" }, [h("div", { class: "v" }, _airFmt(a.threshold, "dB")), h("div", { class: "k" }, "flow threshold")]),
+        h("div", { class: "sdtile" }, [h("div", { class: "v" }, _airFmt(a.threshold, "dB")), h("div", { class: "k" }, isNoise ? "noise threshold" : "flow threshold")]),
       ]);
       let trend = null;
       if (st.entity_id) {
@@ -6625,8 +6626,10 @@
         trend = h("div", { class: "atrend" }, [el]);
       }
       const note = a.alert
-        ? h("div", { class: "sdnote bad" }, "● Alert raised — flowing " + _flowDur(a.flow_s) + " (> " + (a.minutes || 5) + " min).")
-        : h("div", { class: "sdnote" }, ["Alerts if flow continues longer than ", h("b", {}, (a.minutes || 5) + " min"), " — likely a tap or cistern left running."]);
+        ? h("div", { class: "sdnote bad" }, "● Alert raised — " + (isNoise ? "loud for " : "flowing ") + _flowDur(a.flow_s) + " (> " + (a.minutes || 5) + " min).")
+        : h("div", { class: "sdnote" }, isNoise
+          ? ["Alerts if the noise stays up longer than ", h("b", {}, (a.minutes || 5) + " min"), " — a party or gathering. Drives the display's warning screen."]
+          : ["Alerts if flow continues longer than ", h("b", {}, (a.minutes || 5) + " min"), " — likely a tap or cistern left running."]);
       return h("div", { class: "ablock" }, [head, hero, tiles, trend, note].filter(Boolean));
     }
     _render() {
@@ -6650,7 +6653,8 @@
       if (!items.length) { this.style.display = "none"; if (this.shadowRoot) this.shadowRoot.textContent = ""; return; }
       this.style.display = "";
       if (this._subs) { const live = new Set(items.map((s) => s.entity_id)); for (const k in this._subs) if (!live.has(k)) delete this._subs[k]; }
-      this._card(h("div", { class: "wrap" }, [h("p", { class: "title", style: { marginBottom: "6px" } }, "Sound & water flow"),
+      const allNoise = items.length && items.every((s) => /noise/.test(String(s.attributes.purpose || "")));
+      this._card(h("div", { class: "wrap" }, [h("p", { class: "title", style: { marginBottom: "6px" } }, allNoise ? "Noise monitor" : "Sound & water flow"),
         h("div", { class: "agrid" }, items.map((st) => this._block(st)))]));
     }
   }
@@ -9928,7 +9932,7 @@
     { key: "wifi", x: 24, y: 218, w: 184, h: 32, size: 21, fg: 1, align: 0 },
     { key: "pass", x: 24, y: 245, w: 272, h: 32, size: 21, fg: 1, align: 0 },
     { key: "checkout", x: 280, y: 85, w: 104, h: 24, size: 17, fg: 0, bg: 2, align: 1 },
-    { key: "time", x: 288, y: 113, w: 104, h: 50, size: 24, fg: 1, align: 1, bold: true },
+    { key: "time", x: 280, y: 111, w: 104, h: 30, size: 22, fg: 0, bg: 2, align: 1, bold: true },
     { key: "help", x: 224, y: 272, w: 160, h: 24, size: 14, fg: 1, align: 2 },
     { key: "__qr", x: 280, y: 160, w: 100, h: 100 },
   ];
@@ -10534,8 +10538,24 @@
       const nsSel = h("label", { class: "pfl", style: { flex: "2 1 240px" } }, [h("span", {}, "Noise source (WS302) for auto-switch"),
         h("select", { class: "pfi", oninput: set("noise_source") }, [["", sounds.length ? "Any WS302 in this area" : "No WS302 found in this area"]].concat(sounds.map((id) => [id, (S[id].attributes.device || id)])).map(([v, l]) => h("option", Object.assign({ value: v }, v === nsCur ? { selected: true } : {}), l)))]);
       const autoToggle = h("label", { class: "pfl", style: { flex: "1 1 180px" } }, [h("span", {}, "Auto-switch on noise"),
-        h("select", { class: "pfi", oninput: (e) => { this._draft = Object.assign({}, this._draft, { warn_auto: e.target.value === "1" }); } }, [["0", "Off (manual only)"], ["1", "On — switch to Template 2 when loud, back when quiet"]].map(([v, l]) => h("option", Object.assign({ value: v }, (d.warn_auto ? "1" : "0") === v ? { selected: true } : {}), l)))]);
+        h("select", { class: "pfi", oninput: (e) => { this._draft = Object.assign({}, this._draft, { warn_auto: e.target.value === "1" }); this._render(); } }, [["0", "Off (manual only)"], ["1", "On — switch to Template 2 when loud, back when quiet"]].map(([v, l]) => h("option", Object.assign({ value: v }, (d.warn_auto ? "1" : "0") === v ? { selected: true } : {}), l)))]);
+      // live auto-switch status so it's clear why it does / doesn't fire
+      const srcId = nsCur || sounds[0] || null;
+      const srcA = srcId && S[srcId] ? S[srcId].attributes : null;
+      const lim = num(d.noise_limit) || 70;
+      let statusLine = null;
+      if (d.warn_auto) {
+        if (!srcA) statusLine = h("div", { class: "pdstat", style: { color: "var(--ms-warn)" } }, "⚠ Auto-switch is on but no WS302 was found in this area — set the WS302's area to this property, or pick it above.");
+        else {
+          const lv = num(srcA.level), loud = srcA.alert || (lv != null && lv >= lim);
+          statusLine = h("div", { class: "pdstat", style: { color: loud ? "var(--ms-bad)" : "var(--ms-good)" } },
+            "Auto-switch ON · " + (srcA.device || srcId) + " now " + (lv != null ? Math.round(lv) + " dB" : "—") + (srcA.alert ? " (sustained alarm)" : "") + " · limit " + Math.round(lim) + " → " + (loud ? "WARNING would show" : "OK, welcome card"));
+        }
+      } else {
+        statusLine = h("div", { class: "pdstat" }, "Auto-switch is off — the display only changes with the button below.");
+      }
       return h("div", {}, [
+        statusLine,
         h("div", { class: "psub", style: { marginBottom: "8px" } }, "Template 2 — shown (with 3 beeps) when the noise or guest count goes over the limit. Set up a matching Template 2 on the device; this fills its text."),
         h("div", { class: "pdgrid" }, [
           h("div", { class: "pdform" }, [

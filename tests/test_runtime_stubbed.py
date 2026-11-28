@@ -3083,6 +3083,10 @@ assert asyncio.run(_bs.async_set_config("The Cottage", {"wifi_ssid": "Guest", "w
 assert _bs.get_config("The Cottage")["wifi_ssid"] == "Guest" and "The Cottage" in _bs.config_all()
 assert asyncio.run(_bs.async_set("The Cottage", {"guests": 2})) == {"guests": 2}   # booking + config coexist
 assert _bs.get("The Cottage") == {"guests": 2} and _bs.get_config("The Cottage")["wifi_ssid"] == "Guest"
+# booking_for: a device in any area sees the combined "__site__" booking (so the guest name reaches the display)
+asyncio.run(_bs.async_set("__site__", {"name": "Juan Korb", "guests": 2}))
+assert _bs.booking_for("Some Area")["name"] == "Juan Korb"       # falls back to __site__
+assert _bs.booking_for("The Cottage") == {"guests": 2}           # a per-area booking still wins
 print("rental booking store ok")
 
 # ---- mould growth risk on a temp+humidity device ----

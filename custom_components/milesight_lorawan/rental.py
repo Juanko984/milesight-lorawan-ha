@@ -80,6 +80,20 @@ class BookingStore:
     def get(self, area: str) -> dict | None:
         return self._bookings.get(area)
 
+    def booking_for(self, area: str) -> dict | None:
+        """The booking to show on a device in `area`. The Short-stay page combines every area into one property
+        and stores the booking under '__site__', so fall back to that (and to the only booking if there is just
+        one), otherwise a per-area booking never reaches the display and the guest name shows as 'Guest'."""
+        b = self._bookings.get(area)
+        if b:
+            return b
+        b = self._bookings.get("__site__")
+        if b:
+            return b
+        if len(self._bookings) == 1:
+            return next(iter(self._bookings.values()))
+        return None
+
     async def async_set(self, area: str, raw: Any) -> dict | None:
         """Set (or clear, when the cleaned booking is empty) one property's booking. Returns the stored booking."""
         area = (area or "").strip()

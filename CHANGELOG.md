@@ -2,6 +2,27 @@
 
 All notable changes to this integration. Versions follow the GitHub releases / HACS updates.
 
+## 0.185.0
+- **Auto-switch now fires on the WS302's own noise alarm, not just a 70 dB spike.** The sustained-noise alarm
+  you see on the sound card (53 dB held for 1h 25m) now flips the display to the warning template (and back when
+  it clears), so it matches what the sensor is telling you. You no longer have to set the dB limit below the
+  actual level.
+- **A live auto-switch status line** in the Template 2 editor — it shows the linked WS302, the current reading,
+  whether it's alarming, the limit, and whether the warning *would* show right now, so it's clear why it does or
+  doesn't fire.
+- **WS302 on a rental-noise purpose reads as a noise monitor, not a water tap.** "Left running / Water flowing /
+  flow threshold / tap or cistern" become "Too loud / Loud / noise threshold / a party or gathering", and the
+  card title is "Noise monitor".
+- **Welcome card aligned to the device:** the check-out time is now a red banner under "Check-out", matching
+  the real DS3604 layout.
+
+## 0.184.0
+- **Fixed: the device showed "Welcome, Guest!" instead of the booking's guest name.** The Short-stay page
+  stores the booking under one combined key for the whole property, but the push to the DS3604 was looking it up
+  by area and finding nothing, so it fell back to "Guest". The push now resolves the property's booking (the
+  combined one, or the single booking if there's just one), so the real name — "Welcome, Juan Korb!" — reaches
+  the e-ink. Re-push the welcome card to update the display.
+
 ## 0.183.0
 - **Preview now matches the device exactly.** The dashboard preview is drawn from the DS3604's real template
   geometry — each element at its true position, size, colour (black/red/white), weight and alignment — so what

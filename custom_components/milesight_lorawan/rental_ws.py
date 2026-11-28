@@ -92,7 +92,7 @@ async def ws_push_display(hass: HomeAssistant, connection, msg: dict) -> None:
         return
     area = msg["area"]
     config = await store.async_set_config(area, msg.get("config") or {}) if msg.get("config") else store.get_config(area)
-    booking = store.get(area)
+    booking = store.booking_for(area)
     blocks = build_welcome_template(booking, config)
     pushed, errors = 0, []
     for e in hass.config_entries.async_entries(DOMAIN):
