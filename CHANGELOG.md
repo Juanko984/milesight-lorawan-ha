@@ -2,6 +2,15 @@
 
 All notable changes to this integration. Versions follow the GitHub releases / HACS updates.
 
+## 0.188.0
+- **The auto-switch now shows whether it's actually running.** The controller writes a heartbeat the dashboard
+  reads, so the Template 2 tab says either "Auto-switch **ARMED** · … controller checked 8s ago" (it's live) or
+  "⚠ set to ON here but the controller isn't running yet — click 'Save only' to arm it". This is almost always
+  the cause of "it didn't switch": the toggle was On in the form but never **saved**, so the backend was never
+  told to start watching. Clicking **Save only** arms it, and it immediately reconciles a stuck display.
+- The history and heartbeat only appear once the controller has run at least once, so an empty history is itself
+  the tell that it wasn't armed.
+
 ## 0.187.0
 - **Auto-switch history.** The Template 2 tab now shows when the display flipped to the warning and when it
   switched back — "⚠ Warning showing since 28 Nov 19:30", plus a "Recent switches" list (to warning / to welcome,

@@ -45,6 +45,7 @@ class WarningController:
         self._map: dict[str, tuple[str, float]] = {}   # entity_id -> (area, limit)
         self._warn: dict[str, bool] = {}               # area -> last desired state (loud or not)
         self._busy: set[str] = set()
+        self._hb: dict[str, float] = {}                # area -> last heartbeat publish time
 
     def shutdown(self) -> None:
         for u in (self._unsub, self._untimer):
@@ -130,27 +131,29 @@ class WarningController:
         else:
             desired = alert or (level is not None and level >= limit)
         self._warn[area] = desired
-        self._reconcile(area, level, limit, held_s, desired)
-
-    def _reconcile(self, area: str, level: float | None, limit: float, held_s: Any, warn: bool) -> None:
-        if area in self._busy:
-            return
+        now = time.time()
         displays = self._displays_in(area)
-        # only act where the device is not already on the template we want
         todo = []
         for rt in displays:
+            # heartbeat — proves the controller is alive and what it wants, visible on the dashboard
+            rt.meta["_warn_seen"] = now
+            rt.meta["_warn_want"] = "warning" if desired else "welcome"
+            rt.meta["_warn_src_db"] = round(level) if level is not None else None
+            rt.meta["_warn_src_limit"] = round(limit)
             try:
                 current = int(rt.raw.get("current_template_id") or 1)
             except (TypeError, ValueError):
                 current = 1
-            if warn and current != 2:
+            if desired and current != 2:
                 todo.append((rt, True))
-            elif not warn and current == 2:
+            elif not desired and current == 2:
                 todo.append((rt, False))
-        if not todo:
-            return
-        self._busy.add(area)
-        self.hass.async_create_task(self._apply(area, level, limit, held_s, todo))
+        if todo and area not in self._busy:
+            self._busy.add(area)
+            self.hass.async_create_task(self._apply(area, level, limit, held_s, todo))
+        elif displays and now - self._hb.get(area, 0) > 30:
+            self._hb[area] = now
+            displays[0]._publish(now)   # push the heartbeat out even when nothing switched (throttled)
 
     @staticmethod
     def _log_event(rt, kind: str, at: float, level: float | None, limit: float) -> None:

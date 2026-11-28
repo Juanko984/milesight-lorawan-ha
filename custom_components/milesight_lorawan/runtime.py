@@ -1598,6 +1598,7 @@ class DeviceRuntime:
             "warn_active": bool(self.meta.get("_warn_active")),
             "warn_at": self.meta.get("_warn_at"), "warn_cleared_at": self.meta.get("_warn_cleared_at"),
             "warn_log": list(self.meta.get("_warn_log") or []),
+            "warn_seen": self.meta.get("_warn_seen"), "warn_want": self.meta.get("_warn_want"),
         }
 
     # ---------------------------------------------------------------- AT101 asset tracker

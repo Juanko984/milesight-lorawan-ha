@@ -10544,6 +10544,9 @@
         h("select", { class: "pfi", oninput: set("noise_source") }, [["", sounds.length ? "Any WS302 in this area" : "No WS302 found in this area"]].concat(sounds.map((id) => [id, (S[id].attributes.device || id)])).map(([v, l]) => h("option", Object.assign({ value: v }, v === nsCur ? { selected: true } : {}), l)))]);
       const autoToggle = h("label", { class: "pfl", style: { flex: "1 1 180px" } }, [h("span", {}, "Auto-switch on noise"),
         h("select", { class: "pfi", oninput: (e) => { this._draft = Object.assign({}, this._draft, { warn_auto: e.target.value === "1" }); this._render(); } }, [["0", "Off (manual only)"], ["1", "On — switch to Template 2 when loud, back when quiet"]].map(([v, l]) => h("option", Object.assign({ value: v }, (d.warn_auto ? "1" : "0") === v ? { selected: true } : {}), l)))]);
+      // display + controller heartbeat
+      let disp = null; for (const id in S) { const a = S[id].attributes; if (a && a.milesight_role === "display" && areas.some((x) => areaEq(a.area, x))) { disp = a; break; } }
+      const armed = !!(disp && disp.warn_seen && (Date.now() / 1000 - disp.warn_seen) < 210);   // controller checked within ~2 ticks
       // live auto-switch status so it's clear why it does / doesn't fire
       const srcId = nsCur || sounds[0] || null;
       const srcA = srcId && S[srcId] ? S[srcId].attributes : null;
@@ -10551,16 +10554,16 @@
       let statusLine = null;
       if (d.warn_auto) {
         if (!srcA) statusLine = h("div", { class: "pdstat", style: { color: "var(--ms-warn)" } }, "⚠ Auto-switch is on but no WS302 was found in this area — set the WS302's area to this property, or pick it above.");
+        else if (!armed) statusLine = h("div", { class: "pdstat", style: { color: "var(--ms-warn)" } }, "⚠ Auto-switch is set to ON here but the controller isn't running yet — click 'Save only' to arm it. (It then checks the WS302 continuously and every ~90 s.)");
         else {
           const lv = num(srcA.level), loud = srcA.alert || (lv != null && lv >= lim);
           statusLine = h("div", { class: "pdstat", style: { color: loud ? "var(--ms-bad)" : "var(--ms-good)" } },
-            "Auto-switch ON · " + (srcA.device || srcId) + " now " + (lv != null ? Math.round(lv) + " dB" : "—") + (srcA.alert ? " (sustained alarm)" : "") + " · limit " + Math.round(lim) + " → " + (loud ? "WARNING would show" : "OK, welcome card"));
+            "Auto-switch ARMED · " + (srcA.device || srcId) + " now " + (lv != null ? Math.round(lv) + " dB" : "—") + (srcA.alert ? " (sustained alarm)" : "") + " · limit " + Math.round(lim) + " → " + (loud ? "WARNING" : "welcome") + " · controller checked " + ago(disp.warn_seen * 1000));
         }
       } else {
         statusLine = h("div", { class: "pdstat" }, "Auto-switch is off — the display only changes with the button below.");
       }
       // recent auto-switch history (when it flipped to the warning and back)
-      let disp = null; for (const id in S) { const a = S[id].attributes; if (a && a.milesight_role === "display" && areas.some((x) => areaEq(a.area, x))) { disp = a; break; } }
       const wlog = (disp && disp.warn_log) || [];
       const tfmt = (ts) => this._bdate(new Date(ts * 1000).toISOString(), true);
       let histBlock = null;
