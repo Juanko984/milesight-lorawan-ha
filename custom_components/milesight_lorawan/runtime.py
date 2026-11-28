@@ -623,11 +623,16 @@ class DeviceRuntime:
             show = show and self.raw.get("current_template_id") != template
             if not blocks and not show and not refresh and not nbeep:
                 return 0
+        limit = int(self._opt(CONF_DISPLAY_MAX_BYTES, DEFAULT_DISPLAY_MAX_BYTES))
         frames: list[tuple[bytes, list | None, str]] = []
         for b in DS3604_BLOCKS:
             if b in blocks:
-                frames.append((encode_ds3604_content(template, b, str(blocks[b])), [[template, DS3604_BLOCKS.index(b)]],
-                               b))
+                txt = str(blocks[b])
+                frame = encode_ds3604_content(template, b, txt)
+                while len(frame) > limit and txt:            # one over-long line must not abort the whole push
+                    txt = txt[:-1]
+                    frame = encode_ds3604_content(template, b, txt)
+                frames.append((frame, [[template, DS3604_BLOCKS.index(b)]], b))
         if show:
             frames.append((encode_ds3604("template", template), None, "template"))
         if refresh:
@@ -636,7 +641,6 @@ class DeviceRuntime:
             frames.append((encode_ds3604("beep"), None, "beep"))
         if not frames:
             return 0
-        limit = int(self._opt(CONF_DISPLAY_MAX_BYTES, DEFAULT_DISPLAY_MAX_BYTES))
         packets = ds3604_frames([f[0] for f in frames], limit)
         # map each packet back to the frames in it, for confirmation tracking
         i = 0
@@ -1599,6 +1603,8 @@ class DeviceRuntime:
             "warn_at": self.meta.get("_warn_at"), "warn_cleared_at": self.meta.get("_warn_cleared_at"),
             "warn_log": list(self.meta.get("_warn_log") or []),
             "warn_seen": self.meta.get("_warn_seen"), "warn_want": self.meta.get("_warn_want"),
+            "warn_cur": self.meta.get("_warn_cur"),
+            "warn_error": self.meta.get("_warn_error"), "warn_error_at": self.meta.get("_warn_error_at"),
         }
 
     # ---------------------------------------------------------------- AT101 asset tracker

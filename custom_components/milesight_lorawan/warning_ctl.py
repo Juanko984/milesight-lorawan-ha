@@ -135,15 +135,16 @@ class WarningController:
         displays = self._displays_in(area)
         todo = []
         for rt in displays:
-            # heartbeat — proves the controller is alive and what it wants, visible on the dashboard
-            rt.meta["_warn_seen"] = now
-            rt.meta["_warn_want"] = "warning" if desired else "welcome"
-            rt.meta["_warn_src_db"] = round(level) if level is not None else None
-            rt.meta["_warn_src_limit"] = round(limit)
             try:
                 current = int(rt.raw.get("current_template_id") or 1)
             except (TypeError, ValueError):
                 current = 1
+            # heartbeat — proves the controller is alive, what it wants, and what template it thinks is showing
+            rt.meta["_warn_seen"] = now
+            rt.meta["_warn_want"] = "warning" if desired else "welcome"
+            rt.meta["_warn_cur"] = current
+            rt.meta["_warn_src_db"] = round(level) if level is not None else None
+            rt.meta["_warn_src_limit"] = round(limit)
             if desired and current != 2:
                 todo.append((rt, True))
             elif not desired and current == 2:
@@ -177,6 +178,7 @@ class WarningController:
                         rt.meta["_warn_at"] = now
                         rt.meta.pop("_warn_cleared_at", None)
                         self._log_event(rt, "warn", now, level, limit)
+                        rt.meta.pop("_warn_error", None)
                         _LOGGER.info("DS3604 noise auto-switch: %s → WARNING (%s dB ≥ %g)", area,
                                      round(level) if level is not None else "?", limit)
                     else:
@@ -187,9 +189,16 @@ class WarningController:
                         rt.meta["_warn_active"] = False
                         rt.meta["_warn_cleared_at"] = now
                         self._log_event(rt, "clear", now, level, limit)
+                        rt.meta.pop("_warn_error", None)
                         _LOGGER.info("DS3604 noise auto-switch: %s → welcome (quiet)", area)
                     rt._publish(time.time())
-                except Exception:  # noqa: BLE001
+                except Exception as err:  # noqa: BLE001
+                    rt.meta["_warn_error"] = f"{type(err).__name__}: {err}"
+                    rt.meta["_warn_error_at"] = time.time()
+                    try:
+                        rt._publish(time.time())
+                    except Exception:  # noqa: BLE001
+                        pass
                     _LOGGER.warning("DS3604 noise auto-switch: push failed for %s", area, exc_info=True)
         finally:
             self._busy.discard(area)

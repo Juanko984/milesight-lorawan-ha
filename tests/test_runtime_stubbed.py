@@ -662,6 +662,9 @@ n1 = len(PUBLISHED)
 asyncio.run(rt.async_display(2, {"text_1": "NOTICE", "text_2": "TOO MUCH NOISE"}, show=True, refresh=True, beeps=3))
 wf = "".join(base64.b64decode(p[1]["data"]).hex() for p in PUBLISHED[n1:])
 assert wf.count("ff3d01") == 3 and "ff7301" in wf and "ff3d02" in wf, wf
+# an over-long line must be truncated to fit the downlink, not abort the whole push
+sent2 = asyncio.run(rt.async_display(1, {"text_1": "X" * 200}, show=True))
+assert sent2 >= 1   # it sent something instead of raising "does not fit"
 print("ds3604 ok")
 
 # Gateway health: per-gateway devices from traffic + status reports

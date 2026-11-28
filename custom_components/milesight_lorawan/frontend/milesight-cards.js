@@ -10557,8 +10557,9 @@
         else if (!armed) statusLine = h("div", { class: "pdstat", style: { color: "var(--ms-warn)" } }, "⚠ Auto-switch is set to ON here but the controller isn't running yet — click 'Save only' to arm it. (It then checks the WS302 continuously and every ~90 s.)");
         else {
           const lv = num(srcA.level), loud = srcA.alert || (lv != null && lv >= lim);
+          const curTxt = disp.warn_cur != null ? (" · sees display on T" + disp.warn_cur) : "";
           statusLine = h("div", { class: "pdstat", style: { color: loud ? "var(--ms-bad)" : "var(--ms-good)" } },
-            "Auto-switch ARMED · " + (srcA.device || srcId) + " now " + (lv != null ? Math.round(lv) + " dB" : "—") + (srcA.alert ? " (sustained alarm)" : "") + " · limit " + Math.round(lim) + " → " + (loud ? "WARNING" : "welcome") + " · controller checked " + ago(disp.warn_seen * 1000));
+            "Auto-switch ARMED · " + (srcA.device || srcId) + " now " + (lv != null ? Math.round(lv) + " dB" : "—") + (srcA.alert ? " (sustained alarm)" : "") + " · limit " + Math.round(lim) + " → wants " + (loud ? "WARNING (T2)" : "welcome (T1)") + curTxt + " · checked " + ago(disp.warn_seen * 1000));
         }
       } else {
         statusLine = h("div", { class: "pdstat" }, "Auto-switch is off — the display only changes with the button below.");
@@ -10579,8 +10580,10 @@
         }
         histBlock = h("div", { class: "pdstat", style: { marginTop: "2px" } }, rows);
       }
+      const errLine = (disp && disp.warn_error) ? h("div", { class: "pdstat", style: { color: "var(--ms-bad)", fontWeight: "600" } },
+        "⛔ Last auto-switch push FAILED — " + esc(disp.warn_error) + (disp.warn_error_at ? " · " + tfmt(disp.warn_error_at) : "")) : null;
       return h("div", {}, [
-        statusLine, histBlock,
+        statusLine, errLine, histBlock,
         h("div", { class: "psub", style: { marginBottom: "8px" } }, "Template 2 — shown (with 3 beeps) when the noise or guest count goes over the limit. Set up a matching Template 2 on the device; this fills its text."),
         h("div", { class: "pdgrid" }, [
           h("div", { class: "pdform" }, [

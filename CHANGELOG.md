@@ -2,6 +2,13 @@
 
 All notable changes to this integration. Versions follow the GitHub releases / HACS updates.
 
+## 0.189.0
+- **Surfaces why an auto-switch push fails.** The Template 2 tab now shows what the controller wants, what
+  template it thinks the display is on, and — if a push throws — a red "⛔ Last auto-switch push FAILED —
+  <error>" line with the actual exception, instead of silently swallowing it.
+- **A single over-long text line no longer aborts the whole push.** Blocks that don't fit one downlink are
+  truncated to fit rather than raising, so one long message can't stop the warning from showing.
+
 ## 0.188.0
 - **The auto-switch now shows whether it's actually running.** The controller writes a heartbeat the dashboard
   reads, so the Template 2 tab says either "Auto-switch **ARMED** · … controller checked 8s ago" (it's live) or
