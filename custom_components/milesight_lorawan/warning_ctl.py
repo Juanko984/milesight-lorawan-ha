@@ -152,6 +152,14 @@ class WarningController:
         self._busy.add(area)
         self.hass.async_create_task(self._apply(area, level, limit, held_s, todo))
 
+    @staticmethod
+    def _log_event(rt, kind: str, at: float, level: float | None, limit: float) -> None:
+        """Keep a short switch history on the display (most recent first), for the dashboard to show."""
+        log = rt.meta.setdefault("_warn_log", [])
+        log.insert(0, {"kind": kind, "at": round(at), "db": round(level) if level is not None else None,
+                       "limit": round(limit)})
+        del log[8:]
+
     async def _apply(self, area: str, level: float | None, limit: float, held_s: Any, todo: list) -> None:
         from .rental_display import build_warning_template, build_welcome_template
         try:
@@ -161,14 +169,21 @@ class WarningController:
                     if on:
                         blocks = build_warning_template("noise", level if level is not None else limit, limit, cfg, held_s)
                         await rt.async_display(2, blocks, show=True, refresh=True, beeps=3)
+                        now = time.time()
                         rt.meta["_warn_active"] = True
+                        rt.meta["_warn_at"] = now
+                        rt.meta.pop("_warn_cleared_at", None)
+                        self._log_event(rt, "warn", now, level, limit)
                         _LOGGER.info("DS3604 noise auto-switch: %s → WARNING (%s dB ≥ %g)", area,
                                      round(level) if level is not None else "?", limit)
                     else:
                         booking = self.store.booking_for(area)
                         blocks = build_welcome_template(booking, cfg)
                         await rt.async_display(1, blocks, show=True, refresh=True, only_changed=True)
+                        now = time.time()
                         rt.meta["_warn_active"] = False
+                        rt.meta["_warn_cleared_at"] = now
+                        self._log_event(rt, "clear", now, level, limit)
                         _LOGGER.info("DS3604 noise auto-switch: %s → welcome (quiet)", area)
                     rt._publish(time.time())
                 except Exception:  # noqa: BLE001

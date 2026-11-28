@@ -1596,6 +1596,8 @@ class DeviceRuntime:
             "guest_call_at": gc.get("at"), "guest_call_type": gc.get("type"),
             "guest_call_pending": pending,
             "warn_active": bool(self.meta.get("_warn_active")),
+            "warn_at": self.meta.get("_warn_at"), "warn_cleared_at": self.meta.get("_warn_cleared_at"),
+            "warn_log": list(self.meta.get("_warn_log") or []),
         }
 
     # ---------------------------------------------------------------- AT101 asset tracker

@@ -10276,6 +10276,7 @@
         .pfb.danger{color:var(--ms-bad);margin-left:auto}.pfb:hover{border-color:var(--ms-accent)}
         .pushmsg{font-size:12px;color:var(--ms-accent);background:color-mix(in srgb,var(--ms-accent) 10%,transparent);border:1px solid color-mix(in srgb,var(--ms-accent) 30%,var(--ms-line));border-radius:8px;padding:6px 10px}
         .pdstat{font-size:11.5px;color:var(--ms-ink2);margin-bottom:10px}
+        .pwlog{font-size:11px;color:var(--ms-ink2);font-variant-numeric:tabular-nums;margin-top:1px}
         .pdgrid{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
         .pdform{flex:1 1 300px;min-width:260px;display:flex;flex-direction:column;gap:10px}
         .pdprev{flex:1 1 260px;min-width:240px}
@@ -10558,8 +10559,25 @@
       } else {
         statusLine = h("div", { class: "pdstat" }, "Auto-switch is off — the display only changes with the button below.");
       }
+      // recent auto-switch history (when it flipped to the warning and back)
+      let disp = null; for (const id in S) { const a = S[id].attributes; if (a && a.milesight_role === "display" && areas.some((x) => areaEq(a.area, x))) { disp = a; break; } }
+      const wlog = (disp && disp.warn_log) || [];
+      const tfmt = (ts) => this._bdate(new Date(ts * 1000).toISOString(), true);
+      let histBlock = null;
+      if (disp && (disp.warn_active || disp.warn_at || disp.warn_cleared_at || wlog.length)) {
+        const rows = [];
+        if (disp.warn_active && disp.warn_at) rows.push(h("div", { style: { color: "var(--ms-bad)", fontWeight: "600" } }, "⚠ Warning showing since " + tfmt(disp.warn_at)));
+        else if (disp.warn_cleared_at) rows.push(h("div", { style: { color: "var(--ms-good)" } }, "✓ Switched back to welcome at " + tfmt(disp.warn_cleared_at)));
+        if (wlog.length) {
+          rows.push(h("div", { style: { marginTop: "4px", opacity: ".8" } }, "Recent switches:"));
+          for (const ev of wlog.slice(0, 5)) rows.push(h("div", { class: "pwlog" }, [
+            h("span", { style: { color: ev.kind === "warn" ? "var(--ms-bad)" : "var(--ms-good)" } }, ev.kind === "warn" ? "⚠ to warning" : "✓ to welcome"),
+            " · " + tfmt(ev.at) + (ev.db != null ? " · " + ev.db + " dB" : "")]));
+        }
+        histBlock = h("div", { class: "pdstat", style: { marginTop: "2px" } }, rows);
+      }
       return h("div", {}, [
-        statusLine,
+        statusLine, histBlock,
         h("div", { class: "psub", style: { marginBottom: "8px" } }, "Template 2 — shown (with 3 beeps) when the noise or guest count goes over the limit. Set up a matching Template 2 on the device; this fills its text."),
         h("div", { class: "pdgrid" }, [
           h("div", { class: "pdform" }, [

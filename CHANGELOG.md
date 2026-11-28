@@ -2,6 +2,11 @@
 
 All notable changes to this integration. Versions follow the GitHub releases / HACS updates.
 
+## 0.187.0
+- **Auto-switch history.** The Template 2 tab now shows when the display flipped to the warning and when it
+  switched back — "⚠ Warning showing since 28 Nov 19:30", plus a "Recent switches" list (to warning / to welcome,
+  with the time and the dB at each). Stored on the display, so it survives a dashboard refresh.
+
 ## 0.186.0
 - **Auto-switch made reliable, both directions.** The controller now re-checks on a timer, evaluates once the
   moment it's armed, and — crucially — reconciles against the DS3604's *actual* current template, so it switches
