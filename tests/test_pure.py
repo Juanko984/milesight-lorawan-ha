@@ -1594,14 +1594,25 @@ def test_rental_display():
     # template-2 warning config + builder
     cfg2 = rd.clean_display_config({"warn_title": "NOTICE", "warn_message": "Keep it down", "noise_limit": "70",
                                     "max_guests": 2, "noise_source": "sensor.ws302_lounge", "warn_auto": True,
-                                    "host_contact": "Sam 0401"})
+                                    "host_contact": "Sam 0401", "warn_noise_headline": "KEEP IT DOWN!",
+                                    "quiet_hours": "22:00 - 07:00"})
     assert cfg2["noise_limit"] == 70.0 and cfg2["max_guests"] == 2.0
     assert cfg2["noise_source"] == "sensor.ws302_lounge" and cfg2["warn_auto"] == 1
+    assert cfg2["warn_noise_headline"] == "KEEP IT DOWN!" and cfg2["quiet_hours"] == "22:00 - 07:00"
     assert rd.fmt_duration(5100) == "1h 25m" and rd.fmt_duration(320) == "5m" and rd.fmt_duration(45) == "45s"
     wn = rd.build_warning_template("noise", 53, 35, cfg2, held_s=5100)
-    assert wn["text_1"] == "NOTICE" and wn["text_2"] == "TOO MUCH NOISE"
+    assert wn["text_1"] == "NOTICE" and wn["text_2"] == "KEEP IT DOWN!"                      # editable headline
     assert wn["text_3"] == "53 dB  ·  limit 35" and wn["text_4"] == "Loud for 1h 25m"       # live dB + sustained time
     assert wn["text_5"] == "Keep it down" and wn["text_6"] == "Help: Sam 0401"
+    assert wn["text_7"] == "Quiet hours: 22:00 - 07:00"                                      # editable quiet hours
+    assert rd.build_warning_template("noise", 50, 50, {})["text_2"] == "TOO MUCH NOISE"      # default headline
+    # quiet hours: on the welcome card (text_9) + the parser (incl. overnight wrap)
+    wcard = rd.build_welcome_template({"name": "Al"}, {"wifi_ssid": "N", "quiet_hours": "22:00 - 07:00"})
+    assert wcard["text_9"] == "Quiet hours: 22:00 - 07:00"
+    assert rd.in_quiet_hours("22:00 - 07:00", 23 * 60) is True       # 23:00 is within 22:00→07:00
+    assert rd.in_quiet_hours("22:00 - 07:00", 12 * 60) is False      # noon is outside
+    assert rd.in_quiet_hours("09:00 - 17:00", 10 * 60) is True       # same-day window
+    assert rd.in_quiet_hours("", 60) is None and rd.in_quiet_hours("nope", 60) is None
     wo = rd.build_warning_template("occupancy", 4, 2, cfg2)
     assert wo["text_2"] == "TOO MANY GUESTS" and wo["text_3"] == "4 inside  ·  max 2"
     wc = rd.build_warning_template("custom", None, None, {"warn_headline": "QUIET PLEASE"})

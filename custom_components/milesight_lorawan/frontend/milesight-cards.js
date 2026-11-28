@@ -9934,15 +9934,17 @@
     { key: "checkout", x: 280, y: 85, w: 104, h: 24, size: 17, fg: 0, bg: 2, align: 1 },
     { key: "time", x: 280, y: 111, w: 104, h: 30, size: 22, fg: 0, bg: 2, align: 1, bold: true },
     { key: "help", x: 224, y: 272, w: 160, h: 24, size: 14, fg: 1, align: 2 },
+    { key: "quiet", x: 16, y: 280, w: 236, h: 18, size: 13, fg: 1, align: 0 },
     { key: "__qr", x: 280, y: 160, w: 100, h: 100 },
   ];
   const DS3604_T2 = [
-    { key: "title", x: 0, y: 0, w: 400, h: 48, size: 28, fg: 0, bg: 2, align: 1, bold: true },
-    { key: "headline", x: 12, y: 58, w: 376, h: 48, size: 29, fg: 2, align: 1, bold: true },
-    { key: "reading", x: 12, y: 112, w: 376, h: 34, size: 24, fg: 1, align: 1 },
-    { key: "held", x: 12, y: 150, w: 376, h: 26, size: 18, fg: 2, align: 1, bold: true },
-    { key: "message", x: 18, y: 184, w: 364, h: 64, size: 19, fg: 1, align: 1, multi: true },
-    { key: "help", x: 16, y: 268, w: 368, h: 26, size: 16, fg: 1, align: 1 },
+    { key: "title", x: 0, y: 0, w: 400, h: 44, size: 26, fg: 0, bg: 2, align: 1, bold: true },
+    { key: "headline", x: 12, y: 50, w: 376, h: 44, size: 27, fg: 2, align: 1, bold: true },
+    { key: "reading", x: 12, y: 100, w: 376, h: 30, size: 23, fg: 1, align: 1 },
+    { key: "held", x: 12, y: 132, w: 376, h: 24, size: 17, fg: 2, align: 1, bold: true },
+    { key: "message", x: 18, y: 160, w: 364, h: 54, size: 18, fg: 1, align: 1, multi: true },
+    { key: "quiet", x: 12, y: 222, w: 376, h: 24, size: 17, fg: 1, align: 1, bold: true },
+    { key: "help", x: 16, y: 270, w: 368, h: 24, size: 15, fg: 1, align: 1 },
   ];
   const DS3604_COL = { 0: "#ffffff", 1: "#171717", 2: "#c62828" };
 
@@ -10450,7 +10452,7 @@
       const dispBtn = dispAreas.length ? h("button", { class: "pedit", onclick: () => {
         const c = (this._rcfg && this._rcfg[dispAreas[0]]) || {};
         this._dispTab = this._dispTab || 1;
-        this._editKey = dispKey; this._draft = { property_name: c.property_name || ctx.areas[0] || "", wifi_ssid: c.wifi_ssid || "", wifi_pass: c.wifi_pass || "", house_rules: c.house_rules || "", host_contact: c.host_contact || "", checkout_time: c.checkout_time || "", guest_notify: c.guest_notify || "", button_target: c.button_target || "", warn_title: c.warn_title || "NOTICE", warn_headline: c.warn_headline || "", warn_message: c.warn_message || "", noise_limit: c.noise_limit == null ? "" : c.noise_limit, max_guests: c.max_guests == null ? "" : c.max_guests, noise_source: c.noise_source || "", warn_auto: !!c.warn_auto, warn_kind: "noise" }; this._render();
+        this._editKey = dispKey; this._draft = { property_name: c.property_name || ctx.areas[0] || "", wifi_ssid: c.wifi_ssid || "", wifi_pass: c.wifi_pass || "", house_rules: c.house_rules || "", host_contact: c.host_contact || "", checkout_time: c.checkout_time || "", guest_notify: c.guest_notify || "", button_target: c.button_target || "", warn_title: c.warn_title || "NOTICE", warn_headline: c.warn_headline || "", warn_message: c.warn_message || "", warn_noise_headline: c.warn_noise_headline || "", quiet_hours: c.quiet_hours || "", noise_limit: c.noise_limit == null ? "" : c.noise_limit, max_guests: c.max_guests == null ? "" : c.max_guests, noise_source: c.noise_source || "", warn_auto: !!c.warn_auto, warn_quiet_only: !!c.warn_quiet_only, warn_kind: "noise" }; this._render();
       } }, [h("ha-icon", { icon: "mdi:monitor-share" }), "Guest display"]) : null;
       const head = h("div", { class: "phero" }, [
         h("div", { class: "prow" }, [
@@ -10468,7 +10470,17 @@
       return head;
     }
     _timeOf(iso) { if (!iso || !/T\d/.test(String(iso))) return ""; const dt = new Date(iso); return isNaN(dt) ? "" : dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
-    _collectConfig() { const dd = this._draft || {}; return { property_name: dd.property_name, wifi_ssid: dd.wifi_ssid, wifi_pass: dd.wifi_pass, house_rules: dd.house_rules, host_contact: dd.host_contact, checkout_time: dd.checkout_time, guest_notify: dd.guest_notify, button_target: dd.button_target, warn_title: dd.warn_title, warn_headline: dd.warn_headline, warn_message: dd.warn_message, noise_limit: dd.noise_limit, max_guests: dd.max_guests, noise_source: dd.noise_source, warn_auto: dd.warn_auto ? 1 : 0 }; }
+    _inQuietHours(s) {
+      if (!s) return null;
+      const m = String(s).match(/(\d{1,2}):(\d{2})/g);
+      if (!m || m.length < 2) return null;
+      const toMin = (t) => { const p = t.split(":"); return (parseInt(p[0], 10) % 24) * 60 + (parseInt(p[1], 10) % 60); };
+      const start = toMin(m[0]), end = toMin(m[1]);
+      const now = new Date(), cur = now.getHours() * 60 + now.getMinutes();
+      if (start === end) return true;
+      return start < end ? (start <= cur && cur < end) : (cur >= start || cur < end);
+    }
+    _collectConfig() { const dd = this._draft || {}; return { property_name: dd.property_name, wifi_ssid: dd.wifi_ssid, wifi_pass: dd.wifi_pass, house_rules: dd.house_rules, host_contact: dd.host_contact, checkout_time: dd.checkout_time, guest_notify: dd.guest_notify, button_target: dd.button_target, warn_title: dd.warn_title, warn_headline: dd.warn_headline, warn_noise_headline: dd.warn_noise_headline, warn_message: dd.warn_message, quiet_hours: dd.quiet_hours, noise_limit: dd.noise_limit, max_guests: dd.max_guests, noise_source: dd.noise_source, warn_auto: dd.warn_auto ? 1 : 0, warn_quiet_only: dd.warn_quiet_only ? 1 : 0 }; }
     _displayEditor(areas) {
       const d = this._draft || {}, tab = this._dispTab || 1;
       const S = (this._hass && this._hass.states) || {};
@@ -10544,6 +10556,8 @@
         h("select", { class: "pfi", oninput: set("noise_source") }, [["", sounds.length ? "Any WS302 in this area" : "No WS302 found in this area"]].concat(sounds.map((id) => [id, (S[id].attributes.device || id)])).map(([v, l]) => h("option", Object.assign({ value: v }, v === nsCur ? { selected: true } : {}), l)))]);
       const autoToggle = h("label", { class: "pfl", style: { flex: "1 1 180px" } }, [h("span", {}, "Auto-switch on noise"),
         h("select", { class: "pfi", oninput: (e) => { this._draft = Object.assign({}, this._draft, { warn_auto: e.target.value === "1" }); this._render(); } }, [["0", "Off (manual only)"], ["1", "On — switch to Template 2 when loud, back when quiet"]].map(([v, l]) => h("option", Object.assign({ value: v }, (d.warn_auto ? "1" : "0") === v ? { selected: true } : {}), l)))]);
+      const quietOnlyToggle = h("label", { class: "pfl", style: { flex: "1 1 180px" } }, [h("span", {}, "When to auto-warn"),
+        h("select", { class: "pfi", oninput: (e) => { this._draft = Object.assign({}, this._draft, { warn_quiet_only: e.target.value === "1" }); this._render(); } }, [["0", "Any time it's loud"], ["1", "Only during quiet hours"]].map(([v, l]) => h("option", Object.assign({ value: v }, (d.warn_quiet_only ? "1" : "0") === v ? { selected: true } : {}), l)))]);
       // display + controller heartbeat
       let disp = null; for (const id in S) { const a = S[id].attributes; if (a && a.milesight_role === "display" && areas.some((x) => areaEq(a.area, x))) { disp = a; break; } }
       const armed = !!(disp && disp.warn_seen && (Date.now() / 1000 - disp.warn_seen) < 210);   // controller checked within ~2 ticks
@@ -10557,9 +10571,12 @@
         else if (!armed) statusLine = h("div", { class: "pdstat", style: { color: "var(--ms-warn)" } }, "⚠ Auto-switch is set to ON here but the controller isn't running yet — click 'Save only' to arm it. (It then checks the WS302 continuously and every ~90 s.)");
         else {
           const lv = num(srcA.level), loud = srcA.alert || (lv != null && lv >= lim);
+          const inq = d.warn_quiet_only ? this._inQuietHours(d.quiet_hours) : null;
+          const gated = loud && d.warn_quiet_only && inq === false;
+          const effLoud = loud && !gated;
           const curTxt = disp.warn_cur != null ? (" · sees display on T" + disp.warn_cur) : "";
-          statusLine = h("div", { class: "pdstat", style: { color: loud ? "var(--ms-bad)" : "var(--ms-good)" } },
-            "Auto-switch ARMED · " + (srcA.device || srcId) + " now " + (lv != null ? Math.round(lv) + " dB" : "—") + (srcA.alert ? " (sustained alarm)" : "") + " · limit " + Math.round(lim) + " → wants " + (loud ? "WARNING (T2)" : "welcome (T1)") + curTxt + " · checked " + ago(disp.warn_seen * 1000));
+          statusLine = h("div", { class: "pdstat", style: { color: effLoud ? "var(--ms-bad)" : "var(--ms-good)" } },
+            "Auto-switch ARMED · " + (srcA.device || srcId) + " now " + (lv != null ? Math.round(lv) + " dB" : "—") + (srcA.alert ? " (sustained alarm)" : "") + " · limit " + Math.round(lim) + " → wants " + (effLoud ? "WARNING (T2)" : "welcome (T1)") + (gated ? " (quiet-hours only — outside now)" : "") + curTxt + " · checked " + ago(disp.warn_seen * 1000));
         }
       } else {
         statusLine = h("div", { class: "pdstat" }, "Auto-switch is off — the display only changes with the button below.");
@@ -10588,8 +10605,12 @@
         h("div", { class: "pdgrid" }, [
           h("div", { class: "pdform" }, [
             h("div", { class: "pfrow" }, [field("Banner title", "warn_title", "text", "1 1 140px"), kindSel]),
-            h("div", { class: "pfrow" }, [field("Noise limit (dB)", "noise_limit", "number", "1 1 120px"), field("Max guests", "max_guests", "number", "1 1 120px")]),
-            h("div", { class: "pfrow" }, [nsSel, autoToggle]),
+            h("div", { class: "pfrow" }, [h("label", { class: "pfl", style: { flex: "2 1 220px" } }, [h("span", {}, "Noise headline"),
+              h("input", { class: "pfi", type: "text", placeholder: "TOO MUCH NOISE", value: d.warn_noise_headline == null ? "" : String(d.warn_noise_headline), oninput: set("warn_noise_headline") })])]),
+            h("div", { class: "pfrow" }, [field("Noise limit (dB)", "noise_limit", "number", "1 1 120px"), field("Max guests", "max_guests", "number", "1 1 120px"),
+              h("label", { class: "pfl", style: { flex: "2 1 180px" } }, [h("span", {}, "Quiet hours"),
+                h("input", { class: "pfi", type: "text", placeholder: "22:00 – 07:00", value: d.quiet_hours == null ? "" : String(d.quiet_hours), oninput: set("quiet_hours") })])]),
+            h("div", { class: "pfrow" }, [nsSel, autoToggle, quietOnlyToggle]),
             h("label", { class: "pfl", style: { flex: "1 1 100%" } }, [h("span", {}, "Message to the guest"),
               h("textarea", { class: "pfi", style: { minHeight: "54px", fontFamily: "inherit" }, placeholder: "Please keep it down — quiet hours apply.", oninput: set("warn_message") }, d.warn_message || "")]),
             h("label", { class: "pfl", style: { flex: "1 1 100%" } }, [h("span", {}, "Custom headline (for the 'Custom notice' kind)"),
@@ -10664,6 +10685,7 @@
         property: d.property_name || "", welcome: "Welcome, " + (guestName || "Guest") + "!",
         rules, wifi: d.wifi_ssid ? "Wi-Fi: " + d.wifi_ssid : "", pass: d.wifi_pass ? "Pass: " + d.wifi_pass : "",
         checkout: "Check-out", time: checkoutTime || "", help: d.host_contact ? "Help: " + d.host_contact : "",
+        quiet: d.quiet_hours ? "Quiet hours: " + d.quiet_hours : "",
         __qrseed: String(d.wifi_ssid || "") + String(d.wifi_pass || ""),
       };
       const underline = `<line x1="18" y1="94" x2="150" y2="94" stroke="#c62828" stroke-width="2"/>`;
@@ -10674,14 +10696,15 @@
       kind = kind || "noise";
       let headline = "", reading = "", held = "";
       if (kind === "noise") {
-        headline = "TOO MUCH NOISE";
+        headline = (d.warn_noise_headline || "TOO MUCH NOISE");
         reading = (value != null ? Math.round(value) + " dB" : "") + (limit != null ? "  ·  limit " + Math.round(limit) : "");
         if (heldS != null && heldS >= 60) held = "Loud for " + _flowDur(heldS);
       } else if (kind === "occupancy") { headline = "TOO MANY GUESTS"; reading = (value != null ? value + " inside" : "") + (limit != null ? "  ·  max " + limit : ""); }
       else { headline = (d.warn_headline || "PLEASE TAKE NOTE"); reading = ""; }
       const vals = {
         title: (d.warn_title || "NOTICE"), headline, reading: reading.replace(/^\s*·\s*/, ""), held,
-        message: d.warn_message || (kind === "noise" ? "Please keep it down — quiet hours apply." : kind === "occupancy" ? "This booking is over its guest limit." : ""),
+        message: d.warn_message || (kind === "noise" ? "Please keep it down." : kind === "occupancy" ? "This booking is over its guest limit." : ""),
+        quiet: d.quiet_hours ? "Quiet hours: " + d.quiet_hours : "",
         help: d.host_contact ? "Help: " + d.host_contact : "",
       };
       return this._tmplSVG(DS3604_T2, vals);

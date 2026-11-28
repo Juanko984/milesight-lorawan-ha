@@ -62,6 +62,25 @@ def _rules(raw: Any, limit: int = 4) -> list[str]:
     return out
 
 
+def in_quiet_hours(quiet: Any, now_minutes: int) -> bool | None:
+    """Is `now_minutes` (minutes since midnight, local) within the "HH:MM – HH:MM" quiet-hours window?
+    Returns None when the string can't be parsed (so callers can choose not to gate on it)."""
+    import re
+    if not quiet:
+        return None
+    nums = re.findall(r"(\d{1,2}):(\d{2})", str(quiet))
+    if len(nums) < 2:
+        return None
+    start = int(nums[0][0]) % 24 * 60 + int(nums[0][1]) % 60
+    end = int(nums[1][0]) % 24 * 60 + int(nums[1][1]) % 60
+    cur = int(now_minutes) % (24 * 60)
+    if start == end:
+        return True                       # a zero-length / all-day window → always "quiet"
+    if start < end:
+        return start <= cur < end
+    return cur >= start or cur < end      # window wraps past midnight
+
+
 def _num(v: Any) -> float | None:
     try:
         if v is None or v == "":
@@ -108,6 +127,9 @@ def build_welcome_template(booking: dict | None, config: dict | None) -> dict:
         blocks["text_7"] = "\n".join(rules)[:160]      # el 6 tall box — all rules, one wrapped block
     if checkout:
         blocks["text_8"] = checkout[:12]               # el 7 the time
+    quiet = (c.get("quiet_hours") or "").strip()
+    if quiet:
+        blocks["text_9"] = f"Quiet hours: {quiet}"[:40]  # el 8 (optional) — add a text_9 on the device to show it
     qr = wifi_qr(ssid, pw)
     if qr:
         blocks["qrcode"] = qr
@@ -144,9 +166,10 @@ def build_warning_template(kind: str | None, value: Any = None, limit: Any = Non
     title = (c.get("warn_title") or "NOTICE").strip()[:18]
     host = (c.get("host_contact") or "").strip()
     msg = (c.get("warn_message") or "").strip()
+    quiet = (c.get("quiet_hours") or "").strip()
     held = ""
     if k == "noise":
-        headline = "TOO MUCH NOISE"
+        headline = (c.get("warn_noise_headline") or "TOO MUCH NOISE").strip()[:24]
         reading = (f"{round(float(value))} dB" if value is not None else "")
         if limit is not None:
             reading = (reading + f"  ·  limit {round(float(limit))}").strip("  ·  ")
@@ -167,7 +190,7 @@ def build_warning_template(kind: str | None, value: Any = None, limit: Any = Non
     else:
         headline = (c.get("warn_headline") or "PLEASE TAKE NOTE").strip()[:24]
         reading = ""
-    blocks = {k2: "" for k2 in ("text_1", "text_2", "text_3", "text_4", "text_5", "text_6")}
+    blocks = {k2: "" for k2 in ("text_1", "text_2", "text_3", "text_4", "text_5", "text_6", "text_7")}
     blocks["text_1"] = title
     blocks["text_2"] = headline[:24]
     blocks["text_3"] = reading[:28]
@@ -177,6 +200,8 @@ def build_warning_template(kind: str | None, value: Any = None, limit: Any = Non
         blocks["text_5"] = msg[:120]
     if host:
         blocks["text_6"] = f"Help: {host}"[:40]
+    if quiet:
+        blocks["text_7"] = f"Quiet hours: {quiet}"[:40]
     return blocks
 
 
@@ -199,10 +224,13 @@ def clean_display_config(raw: Any) -> dict | None:
         # template 2 — the warning screen
         "warn_title": s("warn_title", 18),
         "warn_headline": s("warn_headline", 24),
+        "warn_noise_headline": s("warn_noise_headline", 24),   # editable "TOO MUCH NOISE" line
         "warn_message": s("warn_message", 120),
+        "quiet_hours": s("quiet_hours", 40),                   # e.g. "22:00 – 07:00", shown on the warning
         "noise_limit": _num(raw.get("noise_limit")),
         "max_guests": _num(raw.get("max_guests")),
         "noise_source": s("noise_source", 80),        # WS302 entity to watch for auto-switch (else any in the area)
         "warn_auto": 1 if raw.get("warn_auto") else None,  # auto switch to Template 2 when loud, back when quiet
+        "warn_quiet_only": 1 if raw.get("warn_quiet_only") else None,  # only auto-warn during the quiet-hours window
     }
     return {k: v for k, v in out.items() if v is not None} or None

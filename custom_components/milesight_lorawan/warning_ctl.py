@@ -131,6 +131,15 @@ class WarningController:
             desired = alert or (level is not None and level > limit - HYSTERESIS_DB)
         else:
             desired = alert or (level is not None and level >= limit)
+        # optional: only warn during the quiet-hours window
+        cfg = self.store.get_config(area) or {}
+        if desired and cfg.get("warn_quiet_only"):
+            from .rental_display import in_quiet_hours
+            from homeassistant.util import dt as dt_util
+            local = dt_util.now()
+            inq = in_quiet_hours(cfg.get("quiet_hours"), local.hour * 60 + local.minute)
+            if inq is False:               # parsed, and we're outside quiet hours → don't warn
+                desired = False
         self._warn[area] = desired
         now = time.time()
         displays = self._displays_in(area)

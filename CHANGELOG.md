@@ -2,6 +2,20 @@
 
 All notable changes to this integration. Versions follow the GitHub releases / HACS updates.
 
+## 0.192.0
+- **Quiet hours on the welcome card too** — the same quiet-hours value now shows on Template 1 (add a `text_9`
+  element to your device's Template 1 to display it).
+- **"Only during quiet hours" option for the auto-switch** — a new "When to auto-warn" choice: *Any time it's
+  loud* (default) or *Only during quiet hours*. When set, the noise warning only flips the display during your
+  quiet-hours window, so the day-time bustle doesn't nag guests. The status line shows when it's gated
+  ("quiet-hours only — outside now").
+
+## 0.191.0
+- **Editable noise headline & quiet hours on the warning screen.** The "TOO MUCH NOISE" line is now a **Noise
+  headline** field you can change, and a new **Quiet hours** field (e.g. "22:00 – 07:00") is sent to the display.
+  Both update the live preview. The quiet-hours line uses a new `text_7` element — add a `text_7` to your device's
+  Template 2 to show it (everything else keeps its existing slot).
+
 ## 0.190.0
 - **Fixed the real auto-switch bug.** The controller's concurrency guard could get stuck on a property's area —
   after that, every switch was silently blocked (the heartbeat still ticked, the display never moved, and no
