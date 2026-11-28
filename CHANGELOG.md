@@ -2,6 +2,13 @@
 
 All notable changes to this integration. Versions follow the GitHub releases / HACS updates.
 
+## 0.190.0
+- **Fixed the real auto-switch bug.** The controller's concurrency guard could get stuck on a property's area —
+  after that, every switch was silently blocked (the heartbeat still ticked, the display never moved, and no
+  error appeared, because the push was never even attempted). The guard is replaced with self-healing task
+  tracking plus a 25-second timeout, so a finished or hung push can never deadlock future switches. This is what
+  caused "wants welcome, sees display on T2" to sit there doing nothing.
+
 ## 0.189.0
 - **Surfaces why an auto-switch push fails.** The Template 2 tab now shows what the controller wants, what
   template it thinks the display is on, and — if a push throws — a red "⛔ Last auto-switch push FAILED —

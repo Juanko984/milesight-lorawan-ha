@@ -10,6 +10,7 @@ Robustness notes (this chases a few real-world failure modes):
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import Any
@@ -44,7 +45,7 @@ class WarningController:
         self._untimer = None
         self._map: dict[str, tuple[str, float]] = {}   # entity_id -> (area, limit)
         self._warn: dict[str, bool] = {}               # area -> last desired state (loud or not)
-        self._busy: set[str] = set()
+        self._tasks: dict[str, Any] = {}               # area -> in-flight push task (self-healing; never a stuck flag)
         self._hb: dict[str, float] = {}                # area -> last heartbeat publish time
 
     def shutdown(self) -> None:
@@ -149,10 +150,13 @@ class WarningController:
                 todo.append((rt, True))
             elif not desired and current == 2:
                 todo.append((rt, False))
-        if todo and area not in self._busy:
-            self._busy.add(area)
-            self.hass.async_create_task(self._apply(area, level, limit, held_s, todo))
-        elif displays and now - self._hb.get(area, 0) > 30:
+        scheduled = False
+        if todo:
+            prev = self._tasks.get(area)
+            if prev is None or prev.done():        # only block while a push is genuinely in flight — never stuck
+                self._tasks[area] = self.hass.async_create_task(self._apply(area, level, limit, held_s, todo))
+                scheduled = True
+        if not scheduled and displays and now - self._hb.get(area, 0) > 30:
             self._hb[area] = now
             displays[0]._publish(now)   # push the heartbeat out even when nothing switched (throttled)
 
@@ -166,39 +170,36 @@ class WarningController:
 
     async def _apply(self, area: str, level: float | None, limit: float, held_s: Any, todo: list) -> None:
         from .rental_display import build_warning_template, build_welcome_template
-        try:
-            cfg = self.store.get_config(area) or {}
-            for rt, on in todo:
+        cfg = self.store.get_config(area) or {}
+        for rt, on in todo:
+            try:
+                if on:
+                    blocks = build_warning_template("noise", level if level is not None else limit, limit, cfg, held_s)
+                    await asyncio.wait_for(rt.async_display(2, blocks, show=True, refresh=True, beeps=3), timeout=25)
+                    now = time.time()
+                    rt.meta["_warn_active"] = True
+                    rt.meta["_warn_at"] = now
+                    rt.meta.pop("_warn_cleared_at", None)
+                    self._log_event(rt, "warn", now, level, limit)
+                    rt.meta.pop("_warn_error", None)
+                    _LOGGER.info("DS3604 noise auto-switch: %s → WARNING (%s dB ≥ %g)", area,
+                                 round(level) if level is not None else "?", limit)
+                else:
+                    booking = self.store.booking_for(area)
+                    blocks = build_welcome_template(booking, cfg)
+                    await asyncio.wait_for(rt.async_display(1, blocks, show=True, refresh=True, only_changed=True), timeout=25)
+                    now = time.time()
+                    rt.meta["_warn_active"] = False
+                    rt.meta["_warn_cleared_at"] = now
+                    self._log_event(rt, "clear", now, level, limit)
+                    rt.meta.pop("_warn_error", None)
+                    _LOGGER.info("DS3604 noise auto-switch: %s → welcome (quiet)", area)
+                rt._publish(time.time())
+            except Exception as err:  # noqa: BLE001
+                rt.meta["_warn_error"] = f"{type(err).__name__}: {err}"
+                rt.meta["_warn_error_at"] = time.time()
                 try:
-                    if on:
-                        blocks = build_warning_template("noise", level if level is not None else limit, limit, cfg, held_s)
-                        await rt.async_display(2, blocks, show=True, refresh=True, beeps=3)
-                        now = time.time()
-                        rt.meta["_warn_active"] = True
-                        rt.meta["_warn_at"] = now
-                        rt.meta.pop("_warn_cleared_at", None)
-                        self._log_event(rt, "warn", now, level, limit)
-                        rt.meta.pop("_warn_error", None)
-                        _LOGGER.info("DS3604 noise auto-switch: %s → WARNING (%s dB ≥ %g)", area,
-                                     round(level) if level is not None else "?", limit)
-                    else:
-                        booking = self.store.booking_for(area)
-                        blocks = build_welcome_template(booking, cfg)
-                        await rt.async_display(1, blocks, show=True, refresh=True, only_changed=True)
-                        now = time.time()
-                        rt.meta["_warn_active"] = False
-                        rt.meta["_warn_cleared_at"] = now
-                        self._log_event(rt, "clear", now, level, limit)
-                        rt.meta.pop("_warn_error", None)
-                        _LOGGER.info("DS3604 noise auto-switch: %s → welcome (quiet)", area)
                     rt._publish(time.time())
-                except Exception as err:  # noqa: BLE001
-                    rt.meta["_warn_error"] = f"{type(err).__name__}: {err}"
-                    rt.meta["_warn_error_at"] = time.time()
-                    try:
-                        rt._publish(time.time())
-                    except Exception:  # noqa: BLE001
-                        pass
-                    _LOGGER.warning("DS3604 noise auto-switch: push failed for %s", area, exc_info=True)
-        finally:
-            self._busy.discard(area)
+                except Exception:  # noqa: BLE001
+                    pass
+                _LOGGER.warning("DS3604 noise auto-switch: push failed for %s", area, exc_info=True)
