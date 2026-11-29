@@ -1605,6 +1605,9 @@ class DeviceRuntime:
             "warn_seen": self.meta.get("_warn_seen"), "warn_want": self.meta.get("_warn_want"),
             "warn_cur": self.meta.get("_warn_cur"),
             "warn_error": self.meta.get("_warn_error"), "warn_error_at": self.meta.get("_warn_error_at"),
+            "deveui": self.deveui,
+            "warn_src_db": _nz(self.meta.get("_warn_src_db")), "warn_src_limit": _nz(self.meta.get("_warn_src_limit")),
+            "warn_src_label": self.meta.get("_warn_src_label"), "warn_src_unit": self.meta.get("_warn_src_unit"),
         }
 
     # ---------------------------------------------------------------- AT101 asset tracker

@@ -104,6 +104,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, lambda _e: ctl.reconfigure())
             except Exception:  # noqa: BLE001
                 _LOGGER.warning("Could not start the DS3604 noise-warning controller", exc_info=True)
+            # generic DS3604 auto-switch (any sensor + threshold), for displays on any dashboard
+            try:
+                from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+                from .display_auto import DisplayAutoStore
+                from .display_ctl import DisplayController
+                from .display_ws import register as register_display_ws
+                display_auto = DisplayAutoStore(hass)
+                await display_auto.async_load()
+                hub.display_auto = display_auto
+                if not domain_data.get("display_ws"):
+                    register_display_ws(hass)
+                    domain_data["display_ws"] = True
+                if not domain_data.get("display_ctl"):
+                    dctl = DisplayController(hass, display_auto)
+                    domain_data["display_ctl"] = dctl
+                    if hass.is_running:
+                        dctl.reconfigure()
+                    else:
+                        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, lambda _e: dctl.reconfigure())
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning("Could not start the generic DS3604 auto-switch controller", exc_info=True)
         except Exception:  # noqa: BLE001 - short-stay bookings are a convenience, never block the gateway
             _LOGGER.warning("Could not set up short-stay bookings", exc_info=True)
         try:

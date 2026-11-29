@@ -3090,6 +3090,14 @@ assert _bs.get("The Cottage") == {"guests": 2} and _bs.get_config("The Cottage")
 asyncio.run(_bs.async_set("__site__", {"name": "Juan Korb", "guests": 2}))
 assert _bs.booking_for("Some Area")["name"] == "Juan Korb"       # falls back to __site__
 assert _bs.booking_for("The Cottage") == {"guests": 2}           # a per-area booking still wins
+# generic per-display auto-switch store (keyed by DevEUI)
+_DisplayAutoStore = importlib.import_module("milesight_lorawan.display_auto").DisplayAutoStore
+_das = _DisplayAutoStore(hass)
+asyncio.run(_das.async_load())
+_ac = asyncio.run(_das.async_set("24e124000000aaaa", {"source": "sensor.co2", "threshold": 1000, "enabled": True}))
+assert _ac["source"] == "sensor.co2" and _ac["threshold"] == 1000.0 and _ac["enabled"] == 1
+assert _das.get("24e124000000aaaa")["direction"] == "above"
+assert asyncio.run(_das.async_set("24e124000000aaaa", {})) is None and _das.get("24e124000000aaaa") is None
 print("rental booking store ok")
 
 # ---- mould growth risk on a temp+humidity device ----

@@ -1633,6 +1633,17 @@ def test_rental_display():
     assert rd.build_welcome_template(None, None)["text_1"] == "Welcome, Guest!"
 
 
+def test_display_auto():
+    da = _load("display_auto")
+    cfg = da.clean_display_auto({"source": "sensor.co2_room", "threshold": "1000", "direction": "above",
+                                 "beeps": 3, "enabled": True, "hysteresis": 50})
+    assert cfg["source"] == "sensor.co2_room" and cfg["threshold"] == 1000.0
+    assert cfg["direction"] == "above" and cfg["beeps"] == 3 and cfg["enabled"] == 1 and cfg["hysteresis"] == 50.0
+    assert da.clean_display_auto({"source": "sensor.x", "threshold": 5, "direction": "below"})["direction"] == "below"
+    assert da.clean_display_auto({}) is None            # nothing worth storing
+    assert da.clean_display_auto({"enabled": False}) is None
+
+
 def test_load_tracker():
     t0 = T("2026-10-14 00:00"); day = "2026-10-14"
     tr = usg.LoadTracker()

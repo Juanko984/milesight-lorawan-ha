@@ -2,6 +2,15 @@
 
 All notable changes to this integration. Versions follow the GitHub releases / HACS updates.
 
+## 0.193.0
+- **DS3604 auto-switch for any dashboard (not just short-stay).** The generic e-ink composer (the Display card on
+  the Building / Facilities and other dashboards) gains the same engine we built for the rental: an **Auto-switch**
+  section where you pick **any numeric sensor + a threshold** (at/above or at/below) and it flips the display from
+  **Template 1 (normal) → Template 2 (alert)** when crossed, and back when clear — with the 3 beeps, hysteresis,
+  a live "Armed · <sensor> now X → ALERT/normal" status, switch history, and the same self-healing reliability.
+  Classic uses: CO₂ over 1000 ppm in a meeting room, occupancy over a limit, or noise in a quiet zone. The alert
+  content is whatever you author in Template 2 with the composer, so no new device-template elements are needed.
+
 ## 0.192.0
 - **Quiet hours on the welcome card too** — the same quiet-hours value now shows on Template 1 (add a `text_9`
   element to your device's Template 1 to display it).

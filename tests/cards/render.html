@@ -425,7 +425,7 @@
                 { key: "button_4", label: "Button 4", last_type: null, last_label: null, last_at: null, count_today: 0, entity_id: null },
                 { key: "button_5", label: "Button 5", last_type: "long_press", last_label: "Long press", last_at: Date.now() / 1000 - 3600, count_today: 1, entity_id: null },
                 { key: "button_6", label: "Button 6", last_type: null, last_label: null, last_at: null, count_today: 0, entity_id: null } ], last_press: Date.now() / 1000 - 80, last_seen: Date.now() / 1000 - 50 } },
-   "sensor.ds3604_disp": { state: "1", attributes: { milesight_role: "display", device: "Meeting room sign", area: "Floor 2", model: "DS3604", active: 1, error: null, template_entity_id: "select.ds3604_template", battery: 68,
+   "sensor.ds3604_disp": { state: "1", attributes: { milesight_role: "display", device: "Meeting room sign", area: "Floor 2", model: "DS3604", active: 1, error: null, template_entity_id: "select.ds3604_template", battery: 68, deveui: "24e124000000aaaa", warn_seen: Date.now() / 1000 - 12, warn_want: "warning", warn_cur: 1, warn_src_db: 1180, warn_src_limit: 1000, warn_src_label: "Meeting room CO₂", warn_src_unit: "ppm", warn_log: [{ kind: "warn", at: Date.now() / 1000 - 300, db: 1180, limit: 1000 }, { kind: "clear", at: Date.now() / 1000 - 2400, db: 760, limit: 1000 }],
      templates: { "1": { blocks: [ { n: 1, key: "text_1", text: "Meeting Room A" }, { n: 2, key: "text_2", text: "Booked 14:00–15:00" }, { n: 3, key: "text_3", text: "Quarterly review" }, { n: 4, key: "text_4", text: "" }, { n: 5, key: "text_5", text: "" }, { n: 6, key: "text_6", text: "" } ], qr: "https://book.example.com/rooma" },
                   "2": { blocks: [ { n: 1, key: "text_1", text: "Available" }, { n: 2, key: "text_2", text: "" }, { n: 3, key: "text_3", text: "" }, { n: 4, key: "text_4", text: "" }, { n: 5, key: "text_5", text: "" }, { n: 6, key: "text_6", text: "" } ], qr: "" } }, last_seen: Date.now() / 1000 - 20 } },
    // AT101 asset trackers: moving/inside, stopped/outside+tamper (alarm), and a Wi-Fi-only fix
@@ -558,6 +558,8 @@
      if (msg && (msg.type === "milesight_lorawan/rental/push_display" || msg.type === "milesight_lorawan/rental/config_set")) { return Promise.resolve({ ok: true, pushed: 1, config: {} }); }
      if (msg && msg.type === "milesight_lorawan/rental/ack_display") { return Promise.resolve({ ok: true, acked: 1 }); }
      if (msg && msg.type === "milesight_lorawan/rental/push_warning") { return Promise.resolve({ ok: true, pushed: 1 }); }
+     if (msg && msg.type === "milesight_lorawan/display_auto/list") { return Promise.resolve({ configs: { "24e124000000aaaa": { source: "sensor.co2_meeting", threshold: 1000, direction: "above", beeps: 3, enabled: 1 } } }); }
+     if (msg && msg.type === "milesight_lorawan/display_auto/set") { return Promise.resolve({ ok: true, config: (msg.config && msg.config.enabled ? msg.config : null) }); }
      if (msg && msg.type === "milesight_lorawan/ops/ocr") { return Promise.resolve({ parsed: { payee: "Engen", date: "2026-11-28", total: 1346.5, vat: 175.63, category: "fuel" } }); }
      if (msg && (msg.type === "milesight_lorawan/ops/set" || msg.type === "milesight_lorawan/ops/delete")) { return Promise.resolve({ ok: true, all: { expenses: [], bills: [], tasks: [], summary: {}, by_vertical: {}, settings: { currency: "R" } } }); }
      return Promise.resolve({});

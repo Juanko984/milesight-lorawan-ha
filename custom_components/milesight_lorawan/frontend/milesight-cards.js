@@ -7775,11 +7775,72 @@
       ]);
       const err = a.error ? h("div", { class: "derr" }, [h("ha-icon", { icon: "mdi:monitor-off", style: { "--mdc-icon-size": "14px" } }), " " + esc(a.error)]) : null;
       return h("div", { class: "ablock", "data-dev": st.entity_id }, [head, tabs,
-        h("div", { class: "dbody" }, [h("div", { class: "dform" }, fields), this._preview(st, tab)]), actions, err].filter(Boolean));
+        h("div", { class: "dbody" }, [h("div", { class: "dform" }, fields), this._preview(st, tab)]), actions, err, this._autoSection(st)].filter(Boolean));
+    }
+    async _loadAuto() {
+      try { const r = await this._hass.callWS({ type: "milesight_lorawan/display_auto/list" }); this._auto = (r && r.configs) || {}; }
+      catch (e) { this._auto = {}; }
+      this._autoDrafts = {};   // re-seed drafts now that the saved configs are in
+      this._render();
+    }
+    async _saveAuto(dev, config) {
+      try { const r = await this._hass.callWS({ type: "milesight_lorawan/display_auto/set", deveui: dev, config }); this._auto = this._auto || {}; this._auto[dev] = (r && r.config) || {}; }
+      catch (e) { /* surfaced by HA */ }
+      this._render();
+    }
+    // per-display auto-switch: flip to Template 2 when a chosen sensor crosses a threshold (and back)
+    _autoSection(st) {
+      const a = st.attributes, dev = a.deveui;
+      if (!dev) return null;
+      const cfg = (this._auto && this._auto[dev]) || {};
+      this._autoDrafts = this._autoDrafts || {};
+      if (!this._autoDrafts[dev]) this._autoDrafts[dev] = { source: cfg.source || "", threshold: cfg.threshold == null ? "" : cfg.threshold, direction: cfg.direction || "above", beeps: cfg.beeps == null ? 3 : cfg.beeps, enabled: !!cfg.enabled };
+      const d = this._autoDrafts[dev];
+      const set = (k) => (e) => { this._autoDrafts[dev] = Object.assign({}, d, { [k]: e.target.value }); };
+      const setR = (k) => (e) => { this._autoDrafts[dev] = Object.assign({}, d, { [k]: e.target.value }); this._render(); };
+      const S = this._hass.states;
+      const sensors = Object.keys(S).filter((id) => id.indexOf("sensor.") === 0 && isFinite(parseFloat(S[id].state))).sort();
+      const dlId = "ms-ds-src-" + dev.replace(/[^a-z0-9]/gi, "");
+      const srcInput = h("input", { type: "text", placeholder: "sensor.co2_meeting_room", value: d.source || "", oninput: set("source") });
+      srcInput.setAttribute("list", dlId);
+      const armed = !!(a.warn_seen && (Date.now() / 1000 - a.warn_seen) < 210);
+      const unit = a.warn_src_unit ? " " + a.warn_src_unit : "";
+      let status = null;
+      if (d.enabled) {
+        if (!srcInput || !d.source || d.threshold === "") status = h("div", { class: "dstat warn" }, "Pick a sensor and a threshold, then Save.");
+        else if (!armed) status = h("div", { class: "dstat warn" }, "⚠ On here but the controller isn't running yet — click Save auto-switch.");
+        else { const over = a.warn_want === "warning"; status = h("div", { class: "dstat " + (over ? "bad" : "ok") }, "Armed · " + (a.warn_src_label || d.source) + " now " + (a.warn_src_db != null ? a.warn_src_db + unit : "—") + " · " + (d.direction === "below" ? "≤" : "≥") + " " + a.warn_src_limit + " → " + (over ? "ALERT (T2)" : "normal (T1)") + " · checked " + ago(a.warn_seen * 1000)); }
+      }
+      const errLine = a.warn_error ? h("div", { class: "dstat bad" }, "⛔ " + esc(a.warn_error)) : null;
+      const wlog = a.warn_log || [];
+      const hist = wlog.length ? h("div", { class: "dstat" }, wlog.slice(0, 3).map((ev) => h("div", { class: "pwlog" }, (ev.kind === "warn" ? "⚠ to T2" : "✓ to T1") + " · " + new Date(ev.at * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) + (ev.db != null ? " · " + ev.db : "")))) : null;
+      const collect = () => { const dd = this._autoDrafts[dev]; return { source: dd.source, threshold: dd.threshold, direction: dd.direction, beeps: dd.beeps, enabled: dd.enabled ? 1 : 0 }; };
+      return h("div", { class: "dauto" }, [
+        h("div", { class: "dautoh" }, [h("ha-icon", { icon: "mdi:swap-horizontal-bold", style: { "--mdc-icon-size": "15px" } }), " Auto-switch to Template 2 on a sensor"]),
+        status, errLine, hist,
+        h("div", { class: "dautorow" }, [
+          h("label", {}, [h("span", {}, "Enable"), h("select", { oninput: (e) => { this._autoDrafts[dev] = Object.assign({}, d, { enabled: e.target.value === "1" }); this._render(); } }, [["0", "Off"], ["1", "On"]].map(([v, l]) => h("option", Object.assign({ value: v }, (d.enabled ? "1" : "0") === v ? { selected: true } : {}), l)))]),
+          h("label", { style: { flex: "2 1 170px" } }, [h("span", {}, "Sensor"), srcInput, h("datalist", { id: dlId }, sensors.slice(0, 500).map((id) => h("option", { value: id })))]),
+        ]),
+        h("div", { class: "dautorow" }, [
+          h("label", {}, [h("span", {}, "Alert when"), h("select", { oninput: setR("direction") }, [["above", "at / above"], ["below", "at / below"]].map(([v, l]) => h("option", Object.assign({ value: v }, d.direction === v ? { selected: true } : {}), l)))]),
+          h("label", {}, [h("span", {}, "Threshold"), h("input", { type: "number", value: d.threshold == null ? "" : String(d.threshold), oninput: set("threshold") })]),
+          h("label", {}, [h("span", {}, "Beeps"), h("input", { type: "number", value: d.beeps == null ? "" : String(d.beeps), oninput: set("beeps") })]),
+        ]),
+        h("div", { class: "dactions", style: { marginTop: "8px" } }, [h("button", { class: "primary", onclick: () => this._saveAuto(dev, collect()) }, "Save auto-switch")]),
+      ]);
     }
     _render() {
       if (!this._hass) return;
+      if (this._autoLoaded === undefined) { this._autoLoaded = true; this._loadAuto(); }   // per-display auto-switch configs (once)
       this._css = MON_CSS + `
+        .dauto{border-top:1px solid var(--ms-line);margin-top:12px;padding-top:11px}
+        .dautoh{font-size:11.5px;font-weight:650;color:var(--ms-ink);display:flex;align-items:center;gap:5px;margin-bottom:8px}
+        .dautorow{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:8px}
+        .dautorow label{display:flex;flex-direction:column;gap:3px;flex:1 1 90px}.dautorow label span{font-size:10.5px;color:var(--ms-ink2)}
+        .dautorow input,.dautorow select{font:inherit;font-size:12.5px;color:var(--ms-ink);background:var(--ms-surface);border:1px solid var(--ms-line);border-radius:7px;padding:6px 8px;color-scheme:dark light}
+        .dstat{font-size:11px;color:var(--ms-ink2);margin-bottom:7px;line-height:1.4}.dstat.ok{color:var(--ms-good)}.dstat.warn{color:var(--ms-warn)}.dstat.bad{color:var(--ms-bad)}
+        .dstat .pwlog{font-variant-numeric:tabular-nums}
         .agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:15px;margin-top:2px}
         .ablock{border:1px solid var(--ms-line);border-radius:14px;padding:15px 16px;max-width:100%;box-sizing:border-box}
         .ahd{display:flex;align-items:center;gap:11px}
