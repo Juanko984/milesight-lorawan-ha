@@ -2,6 +2,19 @@
 
 All notable changes to this integration. Versions follow the GitHub releases / HACS updates.
 
+## 0.196.0
+- **"At a glance" band no longer squashed — it spans the full width like the coop page.** The KPI band was
+  being packed into one narrow masonry column (so 7 tiles crammed into ~380 px and wrapped vertically). Two fixes:
+  a lone "At a glance" section now renders full-width instead of in a column, and every band's tiles now flow
+  responsively (wrap to fit) instead of being forced into one rigid row. Affects Energy, Farm, Building, Water
+  and Cold storage. The redundant second Packed/Rows toggle above the band is gone too.
+- **DS3604 composer shows every text slot your device template has.** When a device template is uploaded, the
+  generic Display card now lists a field for each text element it defines (not a fixed six), each labelled with
+  the element's own default text — so slots like house rules and the check-out time are editable.
+- **Bigger device-template preview** on the Display card, sized to match the short-stay guest preview.
+- **Text is clipped to its box** in the preview, so long entries no longer spill outside their element (matching
+  how the panel renders them).
+
 ## 0.195.0
 - **Upload your device's DS3604 template → the dashboard preview matches it exactly.** On both the short-stay
   **Guest display** editor (Template 1 / Template 2) and the generic **Display** composer, there's now an

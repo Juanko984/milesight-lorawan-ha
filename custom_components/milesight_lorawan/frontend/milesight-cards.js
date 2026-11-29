@@ -2584,7 +2584,7 @@
       if (!this._hass) return;
       const tiles = this._tiles();
       this._css = `
-        .band{display:grid;grid-template-columns:repeat(${Math.max(1, tiles.length)},1fr);gap:12px}
+        .band{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
         @media (max-width:760px){.band{grid-template-columns:repeat(2,1fr)}}
         .stat{position:relative;overflow:hidden;border:1px solid var(--ms-line);border-radius:14px;padding:14px 15px}
         .stat::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--ms-good)}
@@ -2745,7 +2745,7 @@
         .ldot.warn{background:color-mix(in srgb,var(--ms-warn) 18%,transparent);color:var(--ms-warn)}
         .ldot.bad{background:color-mix(in srgb,var(--ms-bad) 18%,transparent);color:var(--ms-bad)}
         .lead .lt{font-size:18px;font-weight:720;line-height:1.15} .lead .ls{font-size:12.5px;color:var(--ms-ink2);margin-top:2px}
-        .band{display:grid;grid-template-columns:repeat(${Math.max(1, tiles.length)},1fr);gap:12px${lead ? ";margin-left:auto;flex:1 1 420px" : ""}}
+        .band{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px${lead ? ";margin-left:auto;flex:1 1 420px" : ""}}
         @media (max-width:760px){.band{grid-template-columns:repeat(2,1fr)}}
         .stat{position:relative;overflow:hidden;border:1px solid var(--ms-line);border-radius:14px;padding:${lead ? "11px 13px" : "14px 15px"};cursor:pointer}
         .stat:hover{border-color:var(--ms-accent)}
@@ -3250,7 +3250,7 @@
       if (!this._hass) return;
       const tiles = this._tiles();
       this._css = `
-        .band{display:grid;grid-template-columns:repeat(${Math.max(1, tiles.length)},1fr);gap:12px}
+        .band{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
         @media (max-width:760px){.band{grid-template-columns:repeat(2,1fr)}}
         .stat{position:relative;overflow:hidden;border:1px solid var(--ms-line);border-radius:14px;padding:14px 15px;cursor:pointer}
         .stat:hover{border-color:var(--ms-accent)}
@@ -3300,7 +3300,7 @@
           tone: doors ? "warn" : "good", sub: doors ? "open now" : "all closed", nav: base + "units" });
       }
       this._css = `
-        .band{display:grid;grid-template-columns:repeat(${Math.max(1, tiles.length)},1fr);gap:12px}
+        .band{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
         @media (max-width:760px){.band{grid-template-columns:repeat(2,1fr)}}
         .stat{position:relative;overflow:hidden;border:1px solid var(--ms-line);border-radius:14px;padding:14px 15px;cursor:pointer}
         .stat:hover{border-color:var(--ms-accent)}
@@ -3363,7 +3363,7 @@
       if (!this._hass) return;
       const tiles = this._tiles();
       this._css = `
-        .band{display:grid;grid-template-columns:repeat(${Math.max(1, tiles.length)},1fr);gap:12px}
+        .band{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
         @media (max-width:760px){.band{grid-template-columns:repeat(2,1fr)}}
         .stat{position:relative;overflow:hidden;border:1px solid var(--ms-line);border-radius:14px;padding:14px 15px;cursor:pointer}
         .stat:hover{border-color:var(--ms-accent)}
@@ -3480,7 +3480,7 @@
       if (!this._hass) return;
       const tiles = this._tiles();
       this._css = `
-        .band{display:grid;grid-template-columns:repeat(${Math.max(1, tiles.length)},1fr);gap:12px}
+        .band{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
         @media (max-width:760px){.band{grid-template-columns:repeat(2,1fr)}}
         .stat{position:relative;overflow:hidden;border:1px solid var(--ms-line);border-radius:14px;padding:14px 15px;cursor:pointer}
         .stat:hover{border-color:var(--ms-accent)}
@@ -3665,7 +3665,7 @@
       if (!this._hass) return;
       const tiles = this._tiles();
       this._css = `
-        .band{display:grid;grid-template-columns:repeat(${Math.max(1, tiles.length)},1fr);gap:12px}
+        .band{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
         @media (max-width:760px){.band{grid-template-columns:repeat(2,1fr)}}
         .stat{position:relative;overflow:hidden;border:1px solid var(--ms-line);border-radius:14px;padding:14px 15px;cursor:pointer}
         .stat:hover{border-color:var(--ms-accent)}
@@ -3942,7 +3942,7 @@
       if (!this._hass) return;
       const tiles = this._tiles();
       this._css = `
-        .band{display:grid;grid-template-columns:repeat(${Math.max(1, tiles.length)},1fr);gap:12px}
+        .band{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
         @media (max-width:760px){.band{grid-template-columns:repeat(2,1fr)}}
         .stat{position:relative;overflow:hidden;border:1px solid var(--ms-line);border-radius:14px;padding:14px 15px;cursor:pointer}
         .stat:hover{border-color:var(--ms-accent)}
@@ -7739,8 +7739,8 @@
     }
     _preview(st, tab) {
       const tpl = this._tplFor(st, tab);
-      if (tpl && tpl.geom) {      // WYSIWYG against the uploaded device template
-        return h("div", { class: "pv" }, [
+      if (tpl && tpl.geom) {      // WYSIWYG against the uploaded device template (full device-screen size)
+        return h("div", { class: "pv wide" }, [
           h("div", { class: "dpvwrap" }, ds3604SVG(tpl.w || 400, tpl.h || 300, tpl.geom, this._dispVals(st, tab), null)),
           h("div", { class: "pvcap" }, "Template " + tab + " preview · device template"),
         ]);
@@ -7807,9 +7807,15 @@
         h("span", { class: "adot" }, [h("i", {}), " " + ago(a.last_seen ? a.last_seen * 1000 : null)]),
       ]);
       const tabs = h("div", { class: "dtabs" }, ["1", "2"].map((t) => h("div", { class: "dtab" + (t === tab ? " on" : "") + (String(a.active) === t ? " live" : ""), onclick: () => t !== tab && this._switchTab(st, t) }, "Template " + t)));
+      // With a device template uploaded, show exactly the text slots it defines (text_<id+1>), labelled by the
+      // element's own default text; otherwise the generic 6. This keeps every slot (e.g. house rules, time) editable.
+      const tpl = this._tplFor(st, tab);
+      const defs = {}; if (tpl && tpl.slots) for (const s of tpl.slots) defs[s.key] = s.default || "";
+      const nums = (tpl && tpl.geom) ? Array.from(new Set(tpl.geom.filter((g) => /^text_\d+$/.test(g.key)).map((g) => parseInt(g.key.split("_")[1], 10)))).sort((x, y) => x - y) : [1, 2, 3, 4, 5, 6];
       const fields = [];
-      for (let n = 1; n <= 6; n++) fields.push(h("label", { class: "dfield" }, [h("span", {}, "Text " + n),
-        h("input", { type: "text", maxlength: "64", "data-block": "text_" + n, value: d["text_" + n] || "", placeholder: "—", oninput: () => this._syncPreview(st) })]));
+      for (const n of nums) { const hint = (defs["text_" + n] || "").slice(0, 22); fields.push(h("label", { class: "dfield" }, [
+        h("span", {}, "Text " + n + (hint ? " · " + hint : "")),
+        h("input", { type: "text", maxlength: "64", "data-block": "text_" + n, value: d["text_" + n] || "", placeholder: defs["text_" + n] || "—", oninput: () => this._syncPreview(st) })])); }
       fields.push(h("label", { class: "dfield" }, [h("span", {}, [h("ha-icon", { icon: "mdi:qrcode", style: { "--mdc-icon-size": "13px" } }), " QR / link"]),
         h("input", { type: "text", maxlength: "128", "data-block": "qrcode", value: d.qrcode || "", placeholder: "https://…", oninput: () => this._syncPreview(st) })]));
       const actions = h("div", { class: "dactions" }, [
@@ -7879,7 +7885,8 @@
       if (this._autoLoaded === undefined) { this._autoLoaded = true; this._loadAuto(); }   // per-display auto-switch configs (once)
       if (this._tplsLoaded === undefined) { this._tplsLoaded = true; this._loadTpls(); }    // uploaded device templates (once)
       this._css = MON_CSS + `
-        .dpvwrap{max-width:320px}
+        .dpvwrap{max-width:420px;width:100%}
+        .pv.wide{max-width:440px;flex:1 1 360px}
         .dtpl{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:7px}
         .dtpl span{font-size:10px;color:var(--ms-ink2);flex:1 1 120px;line-height:1.3}
         .dtpl button{font:inherit;font-size:11px;color:var(--ms-ink);background:var(--ms-surface);border:1px solid var(--ms-line);border-radius:7px;padding:4px 8px;cursor:pointer}
@@ -10083,8 +10090,10 @@
     const e = (s) => esc(String(s == null ? "" : s));
     const col = (c) => DS3604_COL[c] != null ? DS3604_COL[c] : "#171717";
     const FF = "font-family='Arial,Helvetica,sans-serif'";
-    const p = [`<rect x="0" y="0" width="${W}" height="${H}" fill="#f6f5f1"/>`];
+    const uid = "d" + Math.random().toString(36).slice(2, 8);     // unique clip ids (several previews share a page)
+    const defs = [], p = [`<rect x="0" y="0" width="${W}" height="${H}" fill="#f6f5f1"/>`];
     if (deco) p.push(deco);
+    let ci = 0;
     for (const el of geo) {
       if (el.key === "__qr") { p.push(ds3604QR(el.x, el.y, Math.min(el.w, el.h), String(vals.__qrseed || ""))); continue; }
       if (el.bg != null) p.push(`<rect x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" fill="${col(el.bg)}"/>`);
@@ -10093,16 +10102,21 @@
       const anchor = el.align === 1 ? "middle" : el.align === 2 ? "end" : "start";
       const tx = el.align === 1 ? el.x + el.w / 2 : el.align === 2 ? el.x + el.w - 2 : el.x + 2;
       const fill = col(el.fg != null ? el.fg : 1), weight = el.bold ? "700" : "400";
+      const cid = `${uid}_${ci++}`;                                // clip text to its element box, like the panel does
+      defs.push(`<clipPath id="${cid}"><rect x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}"/></clipPath>`);
+      const t = [];
       if (el.multi) {
         const lines = String(txt).replace(/\r/g, "\n").split("\n").map((s) => s.trim().replace(/^[•\-*]\s*/, "")).filter(Boolean);
         const lh = el.size * 1.2; let y = el.y + el.size * 0.92;
-        for (const ln of lines) { if (y > el.y + el.h + 3) break; p.push(`<text x="${tx}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="${el.size}" font-weight="${weight}" fill="${fill}" ${FF}>${e(ln).slice(0, 42)}</text>`); y += lh; }
+        for (const ln of lines) { if (y > el.y + el.h + 3) break; t.push(`<text x="${tx}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="${el.size}" font-weight="${weight}" fill="${fill}" ${FF}>${e(ln).slice(0, 42)}</text>`); y += lh; }
       } else {
         const y = el.y + el.h / 2 + el.size * 0.35;
-        p.push(`<text x="${tx}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="${el.size}" font-weight="${weight}" fill="${fill}" ${FF}>${e(String(txt)).slice(0, 44)}</text>`);
+        t.push(`<text x="${tx}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="${el.size}" font-weight="${weight}" fill="${fill}" ${FF}>${e(String(txt)).slice(0, 44)}</text>`);
       }
+      p.push(`<g clip-path="url(#${cid})">${t.join("")}</g>`);
     }
-    return svgNS(`<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;border:1px solid #d9d7cf;border-radius:8px">${p.join("")}</svg>`);
+    const defsBlk = defs.length ? `<defs>${defs.join("")}</defs>` : "";
+    return svgNS(`<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;border:1px solid #d9d7cf;border-radius:8px">${defsBlk}${p.join("")}</svg>`);
   }
 
   class PropertyCard extends Base {
@@ -11269,7 +11283,9 @@
       this._render();
     }
     _render() {
-      const packed = this._mode !== "rows";
+      // A lone section (e.g. a top "At a glance" band) spans the full width instead of one narrow masonry column,
+      // so the band's tiles sit in one row like the rest of the page — multicol only helps with 2+ sections.
+      const packed = this._mode !== "rows" && this._blocks.length > 1;
       const style = document.createElement("style");
       style.textContent = `
         :host{display:block}
@@ -11309,8 +11325,8 @@
         for (const el of blk.els) wrap.appendChild(el);
         board.appendChild(wrap);
       }
-      const kids = this._cfg.show_toggle === false ? [style, board] : [style, bar, board];
-      this.shadowRoot.replaceChildren(...kids);
+      const showBar = this._cfg.show_toggle !== false && this._blocks.length > 1;   // no Packed/Rows toggle for a lone band
+      this.shadowRoot.replaceChildren(...(showBar ? [style, bar, board] : [style, board]));
     }
     getCardSize() { return 12; }
     getGridOptions() { return { columns: "full", rows: "auto" }; }
