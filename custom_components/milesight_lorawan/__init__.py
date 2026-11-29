@@ -125,6 +125,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, lambda _e: dctl.reconfigure())
             except Exception:  # noqa: BLE001
                 _LOGGER.warning("Could not start the generic DS3604 auto-switch controller", exc_info=True)
+            # DS3604 templates uploaded from Milesight ToolBox → WYSIWYG dashboard preview (one store, global)
+            try:
+                from .ds3604_tpl import DS3604TemplateStore
+                from .ds3604_tpl import register as register_ds3604_tpl_ws
+                ds3604_tpl = DS3604TemplateStore(hass)
+                await ds3604_tpl.async_load()
+                hub.ds3604_tpl = ds3604_tpl
+                if not domain_data.get("ds3604_tpl_ws"):
+                    register_ds3604_tpl_ws(hass)
+                    domain_data["ds3604_tpl_ws"] = True
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning("Could not set up DS3604 uploaded templates", exc_info=True)
         except Exception:  # noqa: BLE001 - short-stay bookings are a convenience, never block the gateway
             _LOGGER.warning("Could not set up short-stay bookings", exc_info=True)
         try:

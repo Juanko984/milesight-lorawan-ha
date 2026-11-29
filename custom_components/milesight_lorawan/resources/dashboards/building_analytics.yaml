@@ -25,6 +25,19 @@ views:
   - type: grid
     column_span: 3
     cards:
+    - type: custom:milesight-dynamic-layout
+      id: building_analytics-glance
+      default: packed
+      grid_options:
+        columns: full
+      sections:
+      - heading: At a glance
+        icon: mdi:view-dashboard-outline
+        cards:
+        - type: custom:milesight-building-band
+  - type: grid
+    column_span: 3
+    cards:
     - type: custom:milesight-weather-card
       grid_options:
         columns: full
@@ -37,10 +50,6 @@ views:
       grid_options:
         columns: full
       sections:
-      - heading: At a glance
-        icon: mdi:view-dashboard-outline
-        cards:
-        - type: custom:milesight-building-band
       - heading: Air quality now
         icon: mdi:air-filter
         cards:

@@ -22,6 +22,19 @@ views:
   - type: grid
     column_span: 3
     cards:
+    - type: custom:milesight-dynamic-layout
+      id: tanks_and_alerts-glance
+      default: packed
+      grid_options:
+        columns: full
+      sections:
+      - heading: Supply at a glance
+        icon: mdi:view-dashboard-outline
+        cards:
+        - type: custom:milesight-tank-band
+  - type: grid
+    column_span: 3
+    cards:
     - type: custom:milesight-level-model-card
       grid_options:
         columns: full
@@ -48,10 +61,6 @@ views:
       grid_options:
         columns: full
       sections:
-      - heading: Supply at a glance
-        icon: mdi:view-dashboard-outline
-        cards:
-        - type: custom:milesight-tank-band
       - heading: Running cost today
         icon: mdi:cash-multiple
         cards:

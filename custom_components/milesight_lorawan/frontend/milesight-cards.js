@@ -7726,7 +7726,25 @@
       return (lines.length || qr) ? lines.concat(qr ? [h("div", { class: "pvqr" }, [h("ha-icon", { icon: "mdi:qrcode" })])] : [])
                                   : [h("div", { class: "pvempty" }, "Empty")];
     }
+    _tplFor(st, tab) { const dev = st.attributes.deveui, t = (this._tpls && dev) ? this._tpls[dev] : null; return (t && t[String(tab)]) || null; }
+    _dispVals(st, tab) {          // the draft's text_1…text_10 + QR, keyed for the WYSIWYG renderer
+      const d = this._draftFor(st)[tab], vals = {};
+      for (let n = 1; n <= 10; n++) vals["text_" + n] = d["text_" + n] || "";
+      vals.__qrseed = d.qrcode || "";
+      return vals;
+    }
+    async _loadTpls() {
+      try { const t = await this._hass.callWS({ type: "milesight_lorawan/ds3604_tpl/get" }); this._tpls = (t && t.templates) || {}; } catch (e) { this._tpls = {}; }
+      this._render();
+    }
     _preview(st, tab) {
+      const tpl = this._tplFor(st, tab);
+      if (tpl && tpl.geom) {      // WYSIWYG against the uploaded device template
+        return h("div", { class: "pv" }, [
+          h("div", { class: "dpvwrap" }, ds3604SVG(tpl.w || 400, tpl.h || 300, tpl.geom, this._dispVals(st, tab), null)),
+          h("div", { class: "pvcap" }, "Template " + tab + " preview · device template"),
+        ]);
+      }
       return h("div", { class: "pv" }, [
         h("div", { class: "pvscreen" }, this._previewScreen(st, tab)),
         h("div", { class: "pvcap" }, "Template " + tab + " preview"),
@@ -7735,8 +7753,34 @@
     _syncPreview(st) {            // live-update the preview as the user types, without a full re-render (keeps focus)
       this._readInputs(st);
       const root = this.shadowRoot; if (!root) return;
-      const screen = root.querySelector(`[data-dev="${CSS.escape(st.entity_id)}"] .pvscreen`);
-      if (screen) screen.replaceChildren(...this._previewScreen(st, this._tabFor(st)));
+      const scope = root.querySelector(`[data-dev="${CSS.escape(st.entity_id)}"]`); if (!scope) return;
+      const tab = this._tabFor(st), wrap = scope.querySelector(".dpvwrap");
+      if (wrap) { const tpl = this._tplFor(st, tab); if (tpl && tpl.geom) wrap.replaceChildren(ds3604SVG(tpl.w || 400, tpl.h || 300, tpl.geom, this._dispVals(st, tab), null)); return; }
+      const screen = scope.querySelector(".pvscreen");
+      if (screen) screen.replaceChildren(...this._previewScreen(st, tab));
+    }
+    _tplUploadRow(st, tab) {
+      const dev = st.attributes.deveui, have = !!this._tplFor(st, tab);
+      const inp = h("input", { type: "file", accept: ".json,application/json", style: { display: "none" }, onchange: (e) => this._uploadTpl(e, dev, tab) });
+      return h("div", { class: "dtpl" }, [
+        h("span", {}, have ? "✓ Preview matches this device's template" : "Upload the device's ToolBox .json so the preview matches exactly"),
+        h("button", { onclick: () => { if (dev) inp.click(); } }, [h("ha-icon", { icon: "mdi:upload", style: { "--mdc-icon-size": "13px" } }), " Upload .json"]),
+        have ? h("button", { onclick: () => this._clearTpl(dev, tab) }, "Reset") : null, inp,
+      ].filter(Boolean));
+    }
+    async _uploadTpl(e, dev, tab) {
+      const f = e && e.target && e.target.files && e.target.files[0]; if (!f || !dev) return;
+      let text; try { text = await f.text(); } catch (_) { return; }
+      try {
+        const r = await this._hass.callWS({ type: "milesight_lorawan/ds3604_tpl/set", deveui: dev, slot: Number(tab), template: text });
+        this._tpls = this._tpls || {}; this._tpls[dev] = this._tpls[dev] || {}; this._tpls[dev][String(tab)] = r && r.geom;
+      } catch (err) { /* invalid file — leave the built-in preview in place */ }
+      this._render();
+    }
+    async _clearTpl(dev, tab) {
+      try { await this._hass.callWS({ type: "milesight_lorawan/ds3604_tpl/clear", deveui: dev, slot: Number(tab) }); } catch (_) { /* */ }
+      if (this._tpls && this._tpls[dev]) delete this._tpls[dev][String(tab)];
+      this._render();
     }
     _send(st, extra) {
       this._readInputs(st);
@@ -7775,7 +7819,7 @@
       ]);
       const err = a.error ? h("div", { class: "derr" }, [h("ha-icon", { icon: "mdi:monitor-off", style: { "--mdc-icon-size": "14px" } }), " " + esc(a.error)]) : null;
       return h("div", { class: "ablock", "data-dev": st.entity_id }, [head, tabs,
-        h("div", { class: "dbody" }, [h("div", { class: "dform" }, fields), this._preview(st, tab)]), actions, err, this._autoSection(st)].filter(Boolean));
+        h("div", { class: "dbody" }, [h("div", { class: "dform" }, fields), h("div", {}, [this._preview(st, tab), this._tplUploadRow(st, tab)])]), actions, err, this._autoSection(st)].filter(Boolean));
     }
     async _loadAuto() {
       try { const r = await this._hass.callWS({ type: "milesight_lorawan/display_auto/list" }); this._auto = (r && r.configs) || {}; }
@@ -7833,7 +7877,12 @@
     _render() {
       if (!this._hass) return;
       if (this._autoLoaded === undefined) { this._autoLoaded = true; this._loadAuto(); }   // per-display auto-switch configs (once)
+      if (this._tplsLoaded === undefined) { this._tplsLoaded = true; this._loadTpls(); }    // uploaded device templates (once)
       this._css = MON_CSS + `
+        .dpvwrap{max-width:320px}
+        .dtpl{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:7px}
+        .dtpl span{font-size:10px;color:var(--ms-ink2);flex:1 1 120px;line-height:1.3}
+        .dtpl button{font:inherit;font-size:11px;color:var(--ms-ink);background:var(--ms-surface);border:1px solid var(--ms-line);border-radius:7px;padding:4px 8px;cursor:pointer}
         .dauto{border-top:1px solid var(--ms-line);margin-top:12px;padding-top:11px}
         .dautoh{font-size:11.5px;font-weight:650;color:var(--ms-ink);display:flex;align-items:center;gap:5px;margin-bottom:8px}
         .dautorow{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:8px}
@@ -10009,11 +10058,58 @@
   ];
   const DS3604_COL = { 0: "#ffffff", 1: "#171717", 2: "#c62828" };
 
+  // Faithful DS3604 render on a W×H canvas: each element at its real coordinates, colour, size, weight & alignment.
+  // Shared by the rental PropertyCard and the generic DisplayCard; geometry is either our built-in layout or the
+  // device's own template, uploaded from Milesight ToolBox (keys text_1…text_10 + __qr).
+  function ds3604QR(x, y, size, seed) {
+    const n = 21, cell = size / n, dark = "#161616";
+    let s = `<rect x="${x - 4}" y="${y - 4}" width="${size + 8}" height="${size + 8}" rx="4" fill="#fff" stroke="#d9d7cf"/>`;
+    const finder = (fx, fy) => {
+      s += `<rect x="${x + fx * cell}" y="${y + fy * cell}" width="${7 * cell}" height="${7 * cell}" fill="${dark}"/>`;
+      s += `<rect x="${x + (fx + 1) * cell}" y="${y + (fy + 1) * cell}" width="${5 * cell}" height="${5 * cell}" fill="#fff"/>`;
+      s += `<rect x="${x + (fx + 2) * cell}" y="${y + (fy + 2) * cell}" width="${3 * cell}" height="${3 * cell}" fill="${dark}"/>`;
+    };
+    let hsh = 2166136261; const str = seed + "wifi"; for (let i = 0; i < str.length; i++) { hsh ^= str.charCodeAt(i); hsh = (hsh * 16777619) >>> 0; }
+    const rnd = () => { hsh = (hsh * 1103515245 + 12345) >>> 0; return (hsh >>> 17) & 1; };
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const inF = (i < 8 && j < 8) || (i >= n - 8 && j < 8) || (i < 8 && j >= n - 8);
+      if (inF) continue;
+      if (rnd()) s += `<rect x="${x + i * cell}" y="${y + j * cell}" width="${cell}" height="${cell}" fill="${dark}"/>`;
+    }
+    finder(0, 0); finder(n - 7, 0); finder(0, n - 7);
+    return s;
+  }
+  function ds3604SVG(W, H, geo, vals, deco) {
+    const e = (s) => esc(String(s == null ? "" : s));
+    const col = (c) => DS3604_COL[c] != null ? DS3604_COL[c] : "#171717";
+    const FF = "font-family='Arial,Helvetica,sans-serif'";
+    const p = [`<rect x="0" y="0" width="${W}" height="${H}" fill="#f6f5f1"/>`];
+    if (deco) p.push(deco);
+    for (const el of geo) {
+      if (el.key === "__qr") { p.push(ds3604QR(el.x, el.y, Math.min(el.w, el.h), String(vals.__qrseed || ""))); continue; }
+      if (el.bg != null) p.push(`<rect x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" fill="${col(el.bg)}"/>`);
+      const txt = vals[el.key];
+      if (txt == null || txt === "") continue;
+      const anchor = el.align === 1 ? "middle" : el.align === 2 ? "end" : "start";
+      const tx = el.align === 1 ? el.x + el.w / 2 : el.align === 2 ? el.x + el.w - 2 : el.x + 2;
+      const fill = col(el.fg != null ? el.fg : 1), weight = el.bold ? "700" : "400";
+      if (el.multi) {
+        const lines = String(txt).replace(/\r/g, "\n").split("\n").map((s) => s.trim().replace(/^[•\-*]\s*/, "")).filter(Boolean);
+        const lh = el.size * 1.2; let y = el.y + el.size * 0.92;
+        for (const ln of lines) { if (y > el.y + el.h + 3) break; p.push(`<text x="${tx}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="${el.size}" font-weight="${weight}" fill="${fill}" ${FF}>${e(ln).slice(0, 42)}</text>`); y += lh; }
+      } else {
+        const y = el.y + el.h / 2 + el.size * 0.35;
+        p.push(`<text x="${tx}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="${el.size}" font-weight="${weight}" fill="${fill}" ${FF}>${e(String(txt)).slice(0, 44)}</text>`);
+      }
+    }
+    return svgNS(`<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;border:1px solid #d9d7cf;border-radius:8px">${p.join("")}</svg>`);
+  }
+
   class PropertyCard extends Base {
     static getStubConfig() { return { purpose: "guest_door,guest_occupancy,rental_climate,rental_hvac,rental_air,rental_noise,rental_safety" }; }
     getGridOptions() { return { columns: "full", rows: "auto", min_columns: 12 }; }
     setConfig(cfg) {
-      this._cfg = cfg || {}; this._lastSig = null; this._hist = {}; this._loadedFor = null; this._bookings = null; this._rcfg = {}; this._displays = {}; this._pushMsg = null; this._editKey = null; this._draft = null; this._render();
+      this._cfg = cfg || {}; this._lastSig = null; this._hist = {}; this._loadedFor = null; this._bookings = null; this._rcfg = {}; this._displays = {}; this._tpls = null; this._pushMsg = null; this._editKey = null; this._draft = null; this._render();
     }
     _watch() { return null; }                              // re-render on any state change (cheap)
     set hass(hass) {
@@ -10033,9 +10129,36 @@
     async _loadBookings() {
       try { const r = await this._hass.callWS({ type: "milesight_lorawan/rental/list" }); this._bookings = (r && r.bookings) || {}; this._rcfg = (r && r.config) || {}; this._displays = (r && r.displays) || {}; }
       catch (e) { this._bookings = {}; this._rcfg = {}; this._displays = {}; }   // unavailable (old gateway): card still works
+      if (this._tpls === null) { try { const t = await this._hass.callWS({ type: "milesight_lorawan/ds3604_tpl/get" }); this._tpls = (t && t.templates) || {}; } catch (e) { this._tpls = {}; } }
       this._render();
     }
     _displayAreas(areas) { const d = this._displays || {}; return (areas || []).filter((a) => d[a]); }
+    _displayAttr(areas) { const S = (this._hass && this._hass.states) || {}; for (const id in S) { const a = S[id].attributes; if (a && a.milesight_role === "display" && (areas || []).some((x) => areaEq(a.area, x))) return a; } return null; }
+    _tplFor(areas, slot) { const a = this._displayAttr(areas), dev = a && a.deveui, t = (this._tpls && dev) ? this._tpls[dev] : null; return (t && t[String(slot)]) || null; }
+    _tplUploadRow(areas, slot) {
+      const a = this._displayAttr(areas), dev = a && a.deveui, have = !!this._tplFor(areas, slot);
+      const inp = h("input", { type: "file", accept: ".json,application/json", style: { display: "none" }, onchange: (e) => this._uploadTpl(e, dev, slot) });
+      return h("div", { class: "pdtpl" }, [
+        h("span", { class: "pdtpll" }, have ? "✓ Preview matches your device's template" : "Upload the device's ToolBox template so the preview matches exactly"),
+        h("button", { class: "pfb", onclick: () => { if (!dev) { this._pushMsg = "No DS3604 found in this area to attach a template to."; this._render(); return; } inp.click(); } }, [h("ha-icon", { icon: "mdi:upload", style: { "--mdc-icon-size": "14px" } }), " Upload .json"]),
+        have ? h("button", { class: "pfb", onclick: () => this._clearTpl(dev, slot) }, "Reset") : null, inp,
+      ].filter(Boolean));
+    }
+    async _uploadTpl(e, dev, slot) {
+      const f = e && e.target && e.target.files && e.target.files[0]; if (!f || !dev) return;
+      let text; try { text = await f.text(); } catch (_) { return; }
+      try {
+        const r = await this._hass.callWS({ type: "milesight_lorawan/ds3604_tpl/set", deveui: dev, slot, template: text });
+        this._tpls = this._tpls || {}; this._tpls[dev] = this._tpls[dev] || {}; this._tpls[dev][String(slot)] = r && r.geom;
+        this._pushMsg = "✓ Template " + slot + " preview aligned to your device.";
+      } catch (err) { this._pushMsg = "Couldn't read that template — " + ((err && err.message) || "invalid file"); }
+      this._render(); setTimeout(() => { this._pushMsg = null; this._render(); }, 6000);
+    }
+    async _clearTpl(dev, slot) {
+      try { await this._hass.callWS({ type: "milesight_lorawan/ds3604_tpl/clear", deveui: dev, slot }); } catch (_) { /* */ }
+      if (this._tpls && this._tpls[dev]) delete this._tpls[dev][String(slot)];
+      this._render();
+    }
     async _pushDisplay(areas, config) {
       this._editKey = null; this._draft = null; this._pushMsg = "Sending to display…"; this._render();
       let ok = 0, err = "";
@@ -10345,6 +10468,8 @@
         .pdprev{flex:1 1 260px;min-width:240px}
         .pdpl{font-size:11px;color:var(--ms-ink2);margin-bottom:6px}
         .pvwrap{max-width:360px}
+        .pdtpl{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;max-width:360px}
+        .pdtpll{font-size:10.5px;color:var(--ms-ink2);flex:1 1 140px;line-height:1.3}
         .psubh{font-size:12px;font-weight:650;color:var(--ms-ink);margin:14px 0 2px;padding-top:12px;border-top:1px solid var(--ms-line)}
         .pdtabs{display:flex;gap:6px;margin-bottom:10px}
         .pdtab{font-size:12px;color:var(--ms-ink2);padding:7px 13px;border:1px solid var(--ms-line);border-radius:9px;cursor:pointer}
@@ -10585,7 +10710,7 @@
             h("label", { class: "pfl", style: { flex: "1 1 100%" } }, [h("span", {}, "House rules (one per line, up to 4 shown)"),
               h("textarea", { class: "pfi", style: { minHeight: "60px", fontFamily: "inherit" }, oninput: set("house_rules") }, d.house_rules || "")]),
           ]),
-          h("div", { class: "pdprev" }, [h("div", { class: "pdpl" }, "Template 1 — live preview"), h("div", { class: "pvwrap" }, this._welcomePreview(d, b.name, co0))]),
+          h("div", { class: "pdprev" }, [h("div", { class: "pdpl" }, "Template 1 — live preview"), h("div", { class: "pvwrap" }, this._welcomePreview(d, b.name, co0, this._tplFor(areas, 1))), this._tplUploadRow(areas, 1)]),
         ]),
         h("div", { class: "psubh" }, "When the guest presses the display's button"),
         h("div", { class: "pfrow" }, [notifySel, triggerField]),
@@ -10677,7 +10802,7 @@
             h("label", { class: "pfl", style: { flex: "1 1 100%" } }, [h("span", {}, "Custom headline (for the 'Custom notice' kind)"),
               h("input", { class: "pfi", type: "text", placeholder: "PLEASE TAKE NOTE", value: d.warn_headline == null ? "" : String(d.warn_headline), oninput: set("warn_headline") })]),
           ]),
-          h("div", { class: "pdprev" }, [h("div", { class: "pdpl" }, "Template 2 — live preview"), h("div", { class: "pvwrap" }, this._warningPreview(d, kind, demoVal, demoLim, kind === "noise" ? heldS : null))]),
+          h("div", { class: "pdprev" }, [h("div", { class: "pdpl" }, "Template 2 — live preview"), h("div", { class: "pvwrap" }, this._warningPreview(d, kind, demoVal, demoLim, kind === "noise" ? heldS : null, this._tplFor(areas, 2))), this._tplUploadRow(areas, 2)]),
         ]),
         h("div", { class: "pfbtns" }, [
           h("button", { class: "pfb primary", onclick: () => this._pushWarning(areas, kind, demoVal, demoLim) }, "⚠ Show warning now (3 beeps)"),
@@ -10701,7 +10826,7 @@
       const root = this.shadowRoot; if (!root) return;
       const box = root.querySelector(".pvwrap"); if (!box) return;
       const d = this._draft || {}, tab = this._dispTab || 1;
-      if (tab === 1) { const b = this._booking(this._bookingKey(), areas) || {}; box.replaceChildren(this._welcomePreview(d, b.name, d.checkout_time || this._timeOf(b.departure))); }
+      if (tab === 1) { const b = this._booking(this._bookingKey(), areas) || {}; box.replaceChildren(this._welcomePreview(d, b.name, d.checkout_time || this._timeOf(b.departure), this._tplFor(areas, 1))); }
       else {
         const S = (this._hass && this._hass.states) || {};
         const sounds = Object.keys(S).filter((id) => { const a = S[id].attributes; return a && a.milesight_role === "sound_monitor" && areas.some((x) => areaEq(a.area, x)); }).sort();
@@ -10710,50 +10835,36 @@
         const kind = d.warn_kind || "noise";
         const dv = kind === "noise" ? (liveDb != null ? liveDb : 55) : kind === "occupancy" ? (num(d.max_guests) ? num(d.max_guests) + 1 : 4) : null;
         const dl = kind === "noise" ? (num(d.noise_limit) || 70) : kind === "occupancy" ? (num(d.max_guests) || 2) : null;
-        box.replaceChildren(this._warningPreview(d, kind, dv, dl, kind === "noise" ? heldS : null));
+        box.replaceChildren(this._warningPreview(d, kind, dv, dl, kind === "noise" ? heldS : null, this._tplFor(areas, 2)));
       }
     }
-    // Faithful DS3604 render: draws each element at its real template coordinates, colour, size, weight & alignment.
-    _tmplSVG(geo, vals, deco) {
-      const e = (s) => esc(String(s == null ? "" : s));
-      const col = (c) => DS3604_COL[c] != null ? DS3604_COL[c] : "#171717";
-      const FF = "font-family='Arial,Helvetica,sans-serif'";
-      const p = [`<rect x="0" y="0" width="400" height="300" fill="#f6f5f1"/>`];
-      if (deco) p.push(deco);
-      for (const el of geo) {
-        if (el.key === "__qr") { p.push(this._qrGlyph(el.x, el.y, el.w, String(vals.__qrseed || ""))); continue; }
-        if (el.bg != null) p.push(`<rect x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" fill="${col(el.bg)}"/>`);
-        const txt = vals[el.key];
-        if (txt == null || txt === "") continue;
-        const anchor = el.align === 1 ? "middle" : el.align === 2 ? "end" : "start";
-        const tx = el.align === 1 ? el.x + el.w / 2 : el.align === 2 ? el.x + el.w - 2 : el.x + 2;
-        const fill = col(el.fg != null ? el.fg : 1), weight = el.bold ? "700" : "400";
-        if (el.multi) {
-          const lines = String(txt).replace(/\r/g, "\n").split("\n").map((s) => s.trim().replace(/^[•\-*]\s*/, "")).filter(Boolean);
-          const lh = el.size * 1.2; let y = el.y + el.size * 0.92;
-          for (const ln of lines) { if (y > el.y + el.h + 3) break; p.push(`<text x="${tx}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="${el.size}" font-weight="${weight}" fill="${fill}" ${FF}>${e(ln).slice(0, 42)}</text>`); y += lh; }
-        } else {
-          const y = el.y + el.h / 2 + el.size * 0.35;
-          p.push(`<text x="${tx}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="${el.size}" font-weight="${weight}" fill="${fill}" ${FF}>${e(String(txt)).slice(0, 44)}</text>`);
-        }
-      }
-      return svgNS(`<svg viewBox="0 0 400 300" width="100%" style="display:block;border:1px solid #d9d7cf;border-radius:8px">${p.join("")}</svg>`);
-    }
-    // Template 1 — the welcome card
-    _welcomePreview(d, guestName, checkoutTime) {
+    _tmplSVG(geo, vals, deco) { return ds3604SVG(400, 300, geo, vals, deco); }
+    _qrGlyph(x, y, size, seed) { return ds3604QR(x, y, size, seed); }
+    // Template 1 — the welcome card. When the device's own template is uploaded (tpl), render from its exact
+    // geometry (text_1…text_9 + __qr) so the preview is WYSIWYG; otherwise use the built-in estimated layout.
+    _welcomePreview(d, guestName, checkoutTime, tpl) {
       const rules = String(d.house_rules || "").replace(/\r/g, "\n").split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 4).join("\n");
+      const qrseed = String(d.wifi_ssid || "") + String(d.wifi_pass || "");
+      if (tpl && tpl.geom) {
+        const vals = {                                     // server mapping: build_welcome_template (rental_display.py)
+          text_1: "Welcome, " + (guestName || "Guest") + "!", text_2: d.property_name || "",
+          text_3: d.wifi_ssid ? "Wi-Fi: " + d.wifi_ssid : "", text_4: d.wifi_pass ? "Pass: " + d.wifi_pass : "",
+          text_5: "Check-out", text_6: d.host_contact ? "Help: " + d.host_contact : "", text_7: rules,
+          text_8: checkoutTime || "", text_9: d.quiet_hours ? "Quiet hours: " + d.quiet_hours : "", __qrseed: qrseed,
+        };
+        return ds3604SVG(tpl.w || 400, tpl.h || 300, tpl.geom, vals, null);
+      }
       const vals = {
         property: d.property_name || "", welcome: "Welcome, " + (guestName || "Guest") + "!",
         rules, wifi: d.wifi_ssid ? "Wi-Fi: " + d.wifi_ssid : "", pass: d.wifi_pass ? "Pass: " + d.wifi_pass : "",
         checkout: "Check-out", time: checkoutTime || "", help: d.host_contact ? "Help: " + d.host_contact : "",
-        quiet: d.quiet_hours ? "Quiet hours: " + d.quiet_hours : "",
-        __qrseed: String(d.wifi_ssid || "") + String(d.wifi_pass || ""),
+        quiet: d.quiet_hours ? "Quiet hours: " + d.quiet_hours : "", __qrseed: qrseed,
       };
       const underline = `<line x1="18" y1="94" x2="150" y2="94" stroke="#c62828" stroke-width="2"/>`;
       return this._tmplSVG(DS3604_T1, vals, underline);
     }
     // Template 2 — the warning screen (noise / occupancy over the limit)
-    _warningPreview(d, kind, value, limit, heldS) {
+    _warningPreview(d, kind, value, limit, heldS, tpl) {
       kind = kind || "noise";
       let headline = "", reading = "", held = "";
       if (kind === "noise") {
@@ -10762,6 +10873,14 @@
         if (heldS != null && heldS >= 60) held = "Loud for " + _flowDur(heldS);
       } else if (kind === "occupancy") { headline = "TOO MANY GUESTS"; reading = (value != null ? value + " inside" : "") + (limit != null ? "  ·  max " + limit : ""); }
       else { headline = (d.warn_headline || "PLEASE TAKE NOTE"); reading = ""; }
+      if (tpl && tpl.geom) {
+        const vals = {                                     // server mapping: build_warning_template (rental_display.py)
+          text_1: (d.warn_title || "NOTICE"), text_2: headline, text_3: reading.replace(/^\s*·\s*/, ""), text_4: held,
+          text_5: d.warn_message || (kind === "noise" ? "Please keep it down." : kind === "occupancy" ? "This booking is over its guest limit." : ""),
+          text_6: d.host_contact ? "Help: " + d.host_contact : "", text_7: d.quiet_hours ? "Quiet hours: " + d.quiet_hours : "",
+        };
+        return ds3604SVG(tpl.w || 400, tpl.h || 300, tpl.geom, vals, null);
+      }
       const vals = {
         title: (d.warn_title || "NOTICE"), headline, reading: reading.replace(/^\s*·\s*/, ""), held,
         message: d.warn_message || (kind === "noise" ? "Please keep it down." : kind === "occupancy" ? "This booking is over its guest limit." : ""),
@@ -10769,24 +10888,6 @@
         help: d.host_contact ? "Help: " + d.host_contact : "",
       };
       return this._tmplSVG(DS3604_T2, vals);
-    }
-    _qrGlyph(x, y, size, seed) {
-      const n = 21, cell = size / n, dark = "#161616";
-      let s = `<rect x="${x - 4}" y="${y - 4}" width="${size + 8}" height="${size + 8}" rx="4" fill="#fff" stroke="#d9d7cf"/>`;
-      const finder = (fx, fy) => {
-        s += `<rect x="${x + fx * cell}" y="${y + fy * cell}" width="${7 * cell}" height="${7 * cell}" fill="${dark}"/>`;
-        s += `<rect x="${x + (fx + 1) * cell}" y="${y + (fy + 1) * cell}" width="${5 * cell}" height="${5 * cell}" fill="#fff"/>`;
-        s += `<rect x="${x + (fx + 2) * cell}" y="${y + (fy + 2) * cell}" width="${3 * cell}" height="${3 * cell}" fill="${dark}"/>`;
-      };
-      let hsh = 2166136261; const str = seed + "wifi"; for (let i = 0; i < str.length; i++) { hsh ^= str.charCodeAt(i); hsh = (hsh * 16777619) >>> 0; }
-      const rnd = () => { hsh = (hsh * 1103515245 + 12345) >>> 0; return (hsh >>> 17) & 1; };
-      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-        const inF = (i < 8 && j < 8) || (i >= n - 8 && j < 8) || (i < 8 && j >= n - 8);
-        if (inF) continue;
-        if (rnd()) s += `<rect x="${x + i * cell}" y="${y + j * cell}" width="${cell}" height="${cell}" fill="${dark}"/>`;
-      }
-      finder(0, 0); finder(n - 7, 0); finder(0, n - 7);
-      return s;
     }
     _bookingEditor(key) {
       const d = this._draft || {};

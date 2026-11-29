@@ -453,7 +453,7 @@
      states: [ { key: "vape", label: "Vape", icon: "mdi:smoking-off", text: "Clear", tone: "ok", since: null } ] } },
    "sensor.cottage_gas": { state: "safe", attributes: { milesight_role: "gas_detector", device: "GS101 Kitchen", area: "The Vineyard Cottage", purpose: "rental_safety", model: "GS101", alarm: false, valve_open: true, relay_on: false, life_remain_days: 1800, last_seen: Date.now() / 1000 - 90 } },
    "climate.cottage_wt": { state: "heat", attributes: { milesight_role: "thermostat", device: "WT201 Lounge", area: "The Vineyard Cottage", model: "WT201", current_temperature: 21.5, temperature: 22.0, min_temp: 5, max_temp: 35, step: 0.5, hvac_modes: ["heat", "cool", "auto", "off"], valve: 60, last_seen: Date.now() / 1000 - 50 } },
-   "sensor.cottage_disp": { state: "1", attributes: { milesight_role: "display", device: "DS3604 Entry", area: "The Vineyard Cottage", model: "DS3604", active: 1, battery: 24, templates: { "1": { blocks: [], qr: "" }, "2": { blocks: [], qr: "" } }, guest_call_at: Date.now() / 1000 - 90, guest_call_type: "single_click", guest_call_pending: true, warn_active: true, warn_at: Date.now() / 1000 - 780, warn_seen: Date.now() / 1000 - 8, warn_want: "warning", warn_log: [{ kind: "warn", at: Date.now() / 1000 - 780, db: 62, limit: 35 }, { kind: "clear", at: Date.now() / 1000 - 3600, db: 31, limit: 35 }, { kind: "warn", at: Date.now() / 1000 - 5400, db: 58, limit: 35 }], last_seen: Date.now() / 1000 - 15 } },
+   "sensor.cottage_disp": { state: "1", attributes: { milesight_role: "display", device: "DS3604 Entry", area: "The Vineyard Cottage", model: "DS3604", active: 1, battery: 24, deveui: "24e124000000bbbb", templates: { "1": { blocks: [], qr: "" }, "2": { blocks: [], qr: "" } }, guest_call_at: Date.now() / 1000 - 90, guest_call_type: "single_click", guest_call_pending: true, warn_active: true, warn_at: Date.now() / 1000 - 780, warn_seen: Date.now() / 1000 - 8, warn_want: "warning", warn_log: [{ kind: "warn", at: Date.now() / 1000 - 780, db: 62, limit: 35 }, { kind: "clear", at: Date.now() / 1000 - 3600, db: 31, limit: 35 }, { kind: "warn", at: Date.now() / 1000 - 5400, db: 58, limit: 35 }], last_seen: Date.now() / 1000 - 15 } },
    "sensor.util1": { state: "on", attributes: { utilisation_today: 63, area: "Reception" } },
    "sensor.level1": { state: "62", last_changed: new Date().toISOString(), attributes: { milesight_role: "tank", device: "Water tank", fill: 62, capacity_l: 10000 } },
    "sensor.tltemp": { state: "9.2", last_changed: new Date().toISOString(), attributes: { friendly_name: "Fridge 1", ms_model: "TS301 · cold chain", unit_of_measurement: "°C", ms_limit_high: 8, ms_limit_low: 2, ms_trend: "cold_chain" } },
@@ -560,6 +560,26 @@
      if (msg && msg.type === "milesight_lorawan/rental/push_warning") { return Promise.resolve({ ok: true, pushed: 1 }); }
      if (msg && msg.type === "milesight_lorawan/display_auto/list") { return Promise.resolve({ configs: { "24e124000000aaaa": { source: "sensor.co2_meeting", threshold: 1000, direction: "above", beeps: 3, enabled: 1 } } }); }
      if (msg && msg.type === "milesight_lorawan/display_auto/set") { return Promise.resolve({ ok: true, config: (msg.config && msg.config.enabled ? msg.config : null) }); }
+     if (msg && msg.type === "milesight_lorawan/ds3604_tpl/get") {
+       const T1 = { w: 400, h: 300, geom: [
+         { key: "text_1", x: 16, y: 44, w: 376, h: 48, size: 30, fg: 1, align: 0, bold: false, multi: false },
+         { key: "text_2", x: 16, y: 4, w: 368, h: 40, size: 26, fg: 2, align: 1, bold: false, multi: false },
+         { key: "text_3", x: 24, y: 218, w: 184, h: 32, size: 21, fg: 1, align: 0, bold: false, multi: false },
+         { key: "text_4", x: 24, y: 245, w: 272, h: 32, size: 21, fg: 1, align: 0, bold: false, multi: false },
+         { key: "text_5", x: 280, y: 85, w: 104, h: 24, size: 17, fg: 0, bg: 2, align: 1, bold: false, multi: false },
+         { key: "text_6", x: 224, y: 272, w: 160, h: 24, size: 14, fg: 1, align: 2, bold: false, multi: false },
+         { key: "text_7", x: 16, y: 75, w: 240, h: 144, size: 19, fg: 1, align: 0, bold: true, multi: true },
+         { key: "text_8", x: 288, y: 113, w: 104, h: 50, size: 22, fg: 1, align: 1, bold: true, multi: false },
+         { key: "__qr", x: 280, y: 160, w: 100, h: 100 } ],
+         slots: [{ key: "text_1", default: "Welcome, Guest!" }, { key: "text_2", default: "MyRental" }] };
+       const T2 = { w: 400, h: 300, geom: [
+         { key: "text_1", x: 0, y: 0, w: 400, h: 44, size: 26, fg: 0, bg: 2, align: 1, bold: true, multi: false },
+         { key: "text_2", x: 12, y: 50, w: 376, h: 44, size: 27, fg: 2, align: 1, bold: true, multi: false },
+         { key: "text_3", x: 12, y: 100, w: 376, h: 30, size: 23, fg: 1, align: 1, bold: false, multi: false } ], slots: [] };
+       return Promise.resolve({ templates: { "24e124000000aaaa": { "1": T1, "2": T2 }, "24e124000000bbbb": { "1": T1, "2": T2 } } });
+     }
+     if (msg && msg.type === "milesight_lorawan/ds3604_tpl/set") { return Promise.resolve({ ok: true, geom: { w: 400, h: 300, geom: [{ key: "text_1", x: 16, y: 44, w: 376, h: 48, size: 30, fg: 1, align: 0 }], slots: [] } }); }
+     if (msg && msg.type === "milesight_lorawan/ds3604_tpl/clear") { return Promise.resolve({ ok: true }); }
      if (msg && msg.type === "milesight_lorawan/ops/ocr") { return Promise.resolve({ parsed: { payee: "Engen", date: "2026-11-28", total: 1346.5, vat: 175.63, category: "fuel" } }); }
      if (msg && (msg.type === "milesight_lorawan/ops/set" || msg.type === "milesight_lorawan/ops/delete")) { return Promise.resolve({ ok: true, all: { expenses: [], bills: [], tasks: [], summary: {}, by_vertical: {}, settings: { currency: "R" } } }); }
      return Promise.resolve({});

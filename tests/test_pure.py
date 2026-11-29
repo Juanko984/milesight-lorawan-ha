@@ -1644,6 +1644,67 @@ def test_display_auto():
     assert da.clean_display_auto({"enabled": False}) is None
 
 
+def test_ds3604_template():
+    dt = _load("ds3604_template")
+    # A trimmed but faithful ToolBox export: welcome (id0, black), property (id1, red), wifi/pass, check-out box
+    # (id4, white-on-red), help (id5), house-rules (id6, tall → multi, font_type 1 → bold), time (id7, style 1).
+    sample = {
+        "model": "DS3604",
+        "image": [{"id": 0, "common": {"startx": 0, "starty": 0, "endx": 400, "endy": 300, "bg_color": 5}}],
+        "qrcode": [{"id": 0, "common": {"enable": True, "startx": 280, "starty": 160, "endx": 380, "endy": 260,
+                                        "fg_color": 1, "bg_color": 1},
+                    "specific": {"content": "WIFI:T:WPA;S:Unify;P:sk@@ph0nd;;"}}],
+        "text": [
+            {"id": 0, "common": {"enable": True, "startx": 16, "starty": 44, "endx": 392, "endy": 92,
+                                 "horizon_align": 0, "fg_color": 1, "bg_color": 0},
+             "specific": {"font_type": 5, "font_size": 32, "style": 0, "text": "Welcome, Guest!"}},
+            {"id": 1, "common": {"enable": True, "startx": 16, "starty": 4, "endx": 384, "endy": 44,
+                                 "horizon_align": 1, "fg_color": 2, "bg_color": 0},
+             "specific": {"font_type": 5, "font_size": 32, "style": 0, "text": "MyRental"}},
+            {"id": 2, "common": {"enable": True, "startx": 24, "starty": 218, "endx": 208, "endy": 250,
+                                 "horizon_align": 0, "fg_color": 1, "bg_color": 0},
+             "specific": {"font_type": 5, "font_size": 24, "style": 0, "text": "Wi-Fi: Unify"}},
+            {"id": 3, "common": {"enable": True, "startx": 24, "starty": 245, "endx": 296, "endy": 277,
+                                 "horizon_align": 0, "fg_color": 1, "bg_color": 0},
+             "specific": {"font_type": 5, "font_size": 24, "style": 0, "text": "Pass: sk@@ph0nd"}},
+            {"id": 4, "common": {"enable": True, "startx": 280, "starty": 85, "endx": 384, "endy": 109,
+                                 "horizon_align": 1, "fg_color": 0, "bg_color": 2},
+             "specific": {"font_type": 5, "font_size": 24, "style": 0, "text": "Check-out"}},
+            {"id": 5, "common": {"enable": True, "startx": 224, "starty": 272, "endx": 384, "endy": 296,
+                                 "horizon_align": 2, "fg_color": 1, "bg_color": 0},
+             "specific": {"font_type": 5, "font_size": 16, "style": 0, "text": "Help: Juan - 0837769752"}},
+            {"id": 6, "common": {"enable": True, "startx": 16, "starty": 75, "endx": 256, "endy": 219,
+                                 "horizon_align": 0, "fg_color": 1, "bg_color": 0},
+             "specific": {"font_type": 1, "font_size": 24, "style": 0, "text": "House Rules"}},
+            {"id": 7, "common": {"enable": True, "startx": 288, "starty": 113, "endx": 392, "endy": 163,
+                                 "horizon_align": 1, "fg_color": 1, "bg_color": 0},
+             "specific": {"font_type": 1, "font_size": 24, "style": 1, "text": "10:00"}},
+        ],
+    }
+    out = dt.parse_ds3604_template(sample)
+    assert out["model"] == "DS3604" and out["w"] == 400 and out["h"] == 300
+    by = {g["key"]: g for g in out["geom"]}
+    # device id → text_<id+1>, device-exact box + colour
+    assert by["text_1"]["x"] == 16 and by["text_1"]["y"] == 44 and by["text_1"]["w"] == 376 and by["text_1"]["fg"] == 1
+    assert by["text_2"]["fg"] == 2 and by["text_2"]["align"] == 1          # property, red, centred
+    assert by["text_5"]["fg"] == 0 and by["text_5"]["bg"] == 2             # check-out white on red
+    assert by["text_7"]["bold"] is True and by["text_7"]["multi"] is True  # house rules: heavier face, tall box
+    assert by["text_8"]["bold"] is True and by["text_8"]["size"] == 24     # time, style-1 bold
+    assert by["__qr"]["x"] == 280 and by["__qr"]["w"] == 100
+    slots = {s["key"]: s["default"] for s in out["slots"]}
+    assert slots["text_1"] == "Welcome, Guest!" and slots["text_2"] == "MyRental"
+    # accepts a JSON string too; rejects non-DS3604 and empty
+    assert dt.parse_ds3604_template(json.dumps(sample))["w"] == 400
+    try:
+        dt.parse_ds3604_template({"model": "DS3755", "text": []}); assert False
+    except ValueError:
+        pass
+    try:
+        dt.parse_ds3604_template("not json"); assert False
+    except ValueError:
+        pass
+
+
 def test_load_tracker():
     t0 = T("2026-10-14 00:00"); day = "2026-10-14"
     tr = usg.LoadTracker()

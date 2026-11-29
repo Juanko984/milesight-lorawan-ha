@@ -2,6 +2,28 @@
 
 All notable changes to this integration. Versions follow the GitHub releases / HACS updates.
 
+## 0.195.0
+- **Upload your device's DS3604 template → the dashboard preview matches it exactly.** On both the short-stay
+  **Guest display** editor (Template 1 / Template 2) and the generic **Display** composer, there's now an
+  **Upload .json** button. Export a template from Milesight ToolBox and drop it in: the preview is then drawn
+  from the device's own geometry — real box positions, colours (black / white / red), font sizes, bold and
+  alignment — instead of our estimated layout, so what you see on the dashboard is what shows on the panel.
+  - Each text element maps by position to the text slot we already fill (device text id 0 → text_1, id 1 →
+    text_2 …), so your Welcome / Warning content lands in the right boxes automatically.
+  - Stored per display (by DevEUI) and per template slot; a **Reset** link drops back to the built-in layout.
+  - If your device template has no element for something (e.g. quiet hours), the preview simply won't show it —
+    a nudge that you need to add that element to the device template in ToolBox.
+
+## 0.194.0
+- **"At a glance" KPI band right under the menu on every overview dashboard.** The summary band now sits
+  directly below the page header on every monitoring dashboard, before the weather / level / recipe strips:
+  - **Building, Water, Cold storage** — the existing band (building / tank / cold-chain) moved up to the top,
+    so you no longer scroll past the weather or level cards to see the headline numbers.
+  - **Farm, Power & Energy** — gained an "At a glance" status band (alerts, health, gateways, devices, power)
+    at the top, which previously had none.
+  - Alerts, Retail, Washrooms, Maintenance, Chicken coop, Ops Hub and Short-stay already led with their glance
+    section, so they're unchanged.
+
 ## 0.193.0
 - **DS3604 auto-switch for any dashboard (not just short-stay).** The generic e-ink composer (the Display card on
   the Building / Facilities and other dashboards) gains the same engine we built for the rental: an **Auto-switch**

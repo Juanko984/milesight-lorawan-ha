@@ -21,6 +21,19 @@ views:
   - type: grid
     column_span: 3
     cards:
+    - type: custom:milesight-dynamic-layout
+      id: farm-glance
+      default: packed
+      grid_options:
+        columns: full
+      sections:
+      - heading: At a glance
+        icon: mdi:view-dashboard-outline
+        cards:
+        - type: custom:milesight-status-band
+  - type: grid
+    column_span: 3
+    cards:
     - type: custom:milesight-recipe-strip-card
       category:
       - farm

@@ -3098,6 +3098,26 @@ _ac = asyncio.run(_das.async_set("24e124000000aaaa", {"source": "sensor.co2", "t
 assert _ac["source"] == "sensor.co2" and _ac["threshold"] == 1000.0 and _ac["enabled"] == 1
 assert _das.get("24e124000000aaaa")["direction"] == "above"
 assert asyncio.run(_das.async_set("24e124000000aaaa", {})) is None and _das.get("24e124000000aaaa") is None
+# uploaded DS3604 templates store (per device + slot): parse ToolBox JSON → geometry, round-trip, clear
+_DS3604TemplateStore = importlib.import_module("milesight_lorawan.ds3604_tpl").DS3604TemplateStore
+_tpl_raw = {"model": "DS3604",
+            "text": [{"id": 0, "common": {"enable": True, "startx": 16, "starty": 44, "endx": 392, "endy": 92,
+                                           "horizon_align": 0, "fg_color": 1, "bg_color": 0},
+                      "specific": {"font_type": 5, "font_size": 32, "style": 0, "text": "Welcome, Guest!"}}],
+            "qrcode": [{"id": 0, "common": {"enable": True, "startx": 280, "starty": 160, "endx": 380, "endy": 260,
+                                            "fg_color": 1, "bg_color": 1}, "specific": {"content": "WIFI:..."}}]}
+_tps = _DS3604TemplateStore(hass)
+asyncio.run(_tps.async_load())
+_g = asyncio.run(_tps.async_set("24e124000000aaaa", 1, _tpl_raw))
+assert _g["geom"][0]["key"] == "text_1" and _g["geom"][0]["x"] == 16 and _g["w"] == 400
+assert _tps.get("24e124000000aaaa")["1"]["geom"][0]["key"] == "text_1"
+assert asyncio.run(_tps.async_set("24e124000000aaaa", 2, json.dumps(_tpl_raw)))["geom"]      # JSON string accepted too
+try:
+    asyncio.run(_tps.async_set("24e124000000aaaa", 1, {"model": "DS9999", "text": []})); assert False
+except ValueError:
+    pass
+asyncio.run(_tps.async_clear("24e124000000aaaa", 1))
+assert "1" not in _tps.get("24e124000000aaaa") and _tps.get("24e124000000aaaa")["2"]         # slot 2 survives
 print("rental booking store ok")
 
 # ---- mould growth risk on a temp+humidity device ----
