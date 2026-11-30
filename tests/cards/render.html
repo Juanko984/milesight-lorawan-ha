@@ -151,6 +151,7 @@
      per_axis: { x: "A", y: "A", z: "A" }, velocity: { x: 1.8, y: 2.1, z: 1.4 }, displacement: { x: 22, y: 31, z: 15 }, frequency: { x: 24, y: 24, z: 49 },
      temperature: 41.3, last_seen: Date.now() / 1000 - 240 } },
    "sensor.wx1": { state: "16.8", attributes: { milesight_role: "weather", device: "Rooftop weather", area: "Main yard", model: "WS90",
+     deveui: "24e124000000ws90", wx_settings: { wind_limit: 20, gust_limit: 40, temp_high: 35, wind_action: "switch.yard_siren", auto_off: true },
      temperature: 16.8, humidity: 92, feels_like: 15.9, condition: "Rain", wind_speed: 38, gust: 61, wind_unit: "km/h",
      wind_direction: 315, wind_compass: "NW", wind_severity: "warning", rain: 7.2, rain_today: 14.6, rain_total: 812.4,
      pressure: 998, pressure_trend: "falling fast", forecast: "stormy", pressure_severity: "warning",
@@ -397,7 +398,7 @@
      probes: [ { key: "temperature", label: "", value: -22.4, unit: "°C", entity_id: "sensor.ts101_t", tone: "ok", badge: "In range", low: -25, high: -18, mutation: null, min_today: -24.1, max_today: -19.8, sensor_status: null, contact: null } ], last_seen: Date.now() / 1000 - 30 } },
    "sensor.ts301": { state: "9.8", attributes: { milesight_role: "temp_probe", device: "Vaccine fridge", area: "Pharmacy", model: "TS301", battery: 61, alarm: true, humidity: 52, door: true, extra: [], sensor_error: "OK",
      probes: [ { key: "temperature", label: "", value: 9.8, unit: "°C", entity_id: null, tone: "high", badge: "Above 8 °C", low: 2, high: 8, mutation: null, min_today: 3.9, max_today: 9.8, sensor_status: null, contact: null } ], last_seen: Date.now() / 1000 - 20 } },
-   "sensor.ts302": { state: "2.1", attributes: { milesight_role: "temp_probe", device: "Reefer trailer", area: "Bay 3", model: "TS302", battery: 73, alarm: true, humidity: null, door: false, extra: [], sensor_error: "OK",
+   "sensor.ts302": { state: "2.1", attributes: { milesight_role: "temp_probe", device: "Reefer trailer", area: "Bay 3", model: "TS302", battery: 73, alarm: true, humidity: null, door: false, doors: [{ key: "door", label: "Door", open: false, entity_id: null }], extra: [], sensor_error: "OK",
      probes: [ { key: "temperature_1", label: "Probe 1", value: 2.1, unit: "°C", entity_id: "sensor.ts302_probe_1", tone: "ok", badge: "In range", low: 0, high: 8, mutation: null, min_today: 1.6, max_today: 4.0, sensor_status: null, contact: null },
                { key: "temperature_2", label: "Probe 2", value: -0.4, unit: "°C", entity_id: "sensor.ts302_probe_2", tone: "low", badge: "Below 0 °C", low: 0, high: 8, mutation: null, min_today: -0.4, max_today: 3.2, sensor_status: null, contact: null } ], last_seen: Date.now() / 1000 - 15 } },
    "sensor.ts302_probe_1": { state: "2.1", attributes: { unit_of_measurement: "°C" } },
@@ -418,7 +419,7 @@
    // WS scene buttons (WS101 single, WS156 six-key) and a DS3604 display
    "sensor.ws101_scene": { state: "Button · Short press", attributes: { milesight_role: "scene_panel", device: "Desk button", area: "Office", model: "WS101", events: ["Short press", "Double press", "Long press"], battery: 90,
      buttons: [ { key: "button", label: "Button", last_type: "short_press", last_label: "Short press", last_at: Date.now() / 1000 - 140, count_today: 6, entity_id: "event.ws101_button" } ], last_press: Date.now() / 1000 - 140, last_seen: Date.now() / 1000 - 30 } },
-   "sensor.ws156_scene": { state: "Button 3 · Double press", attributes: { milesight_role: "scene_panel", device: "Lobby panel", area: "Lobby", model: "WS156", events: ["Short press", "Double press", "Long press"], battery: 77,
+   "sensor.ws156_scene": { state: "Button 3 · Double press", attributes: { milesight_role: "scene_panel", device: "Lobby panel", area: "Lobby", model: "WS156", events: ["Short press", "Double press", "Long press"], event_keys: ["short_press", "double_press", "long_press"], deveui: "24e124000000c156", actions: { button_1: { short_press: "scene.lobby_bright", long_press: "scene.lobby_off" }, button_3: { double_press: "script.open_gate" } }, battery: 77,
      buttons: [ { key: "button_1", label: "Button 1", last_type: "short_press", last_label: "Short press", last_at: Date.now() / 1000 - 600, count_today: 2, entity_id: null },
                 { key: "button_2", label: "Button 2", last_type: null, last_label: null, last_at: null, count_today: 0, entity_id: null },
                 { key: "button_3", label: "Button 3", last_type: "double_press", last_label: "Double press", last_at: Date.now() / 1000 - 80, count_today: 4, entity_id: null },
@@ -580,6 +581,10 @@
      }
      if (msg && msg.type === "milesight_lorawan/ds3604_tpl/set") { return Promise.resolve({ ok: true, geom: { w: 400, h: 300, geom: [{ key: "text_1", x: 16, y: 44, w: 376, h: 48, size: 30, fg: 1, align: 0 }], slots: [] } }); }
      if (msg && msg.type === "milesight_lorawan/ds3604_tpl/clear") { return Promise.resolve({ ok: true }); }
+     if (msg && msg.type === "milesight_lorawan/scene_actions/get") { return Promise.resolve({ actions: {} }); }
+     if (msg && msg.type === "milesight_lorawan/scene_actions/set") { return Promise.resolve({ ok: true, deveui: msg.deveui, actions: msg.actions || {} }); }
+     if (msg && msg.type === "milesight_lorawan/weather_settings/get") { return Promise.resolve({ settings: {} }); }
+     if (msg && msg.type === "milesight_lorawan/weather_settings/set") { return Promise.resolve({ ok: true, deveui: msg.deveui, settings: msg.settings || {} }); }
      if (msg && msg.type === "milesight_lorawan/ops/ocr") { return Promise.resolve({ parsed: { payee: "Engen", date: "2026-11-28", total: 1346.5, vat: 175.63, category: "fuel" } }); }
      if (msg && (msg.type === "milesight_lorawan/ops/set" || msg.type === "milesight_lorawan/ops/delete")) { return Promise.resolve({ ok: true, all: { expenses: [], bills: [], tasks: [], summary: {}, by_vertical: {}, settings: { currency: "R" } } }); }
      return Promise.resolve({});

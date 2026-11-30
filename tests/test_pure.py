@@ -1705,6 +1705,28 @@ def test_ds3604_template():
         pass
 
 
+def test_scene_actions():
+    sa = _load("scene_actions")
+    cfg = sa.clean_scene_actions({"button_1": {"short_press": "scene.bright", "long_press": "scene.off", "bogus": "x"},
+                                  "button_2": {"double_press": " script.gate "}, "button_3": {}, "button_4": {"short_press": ""}})
+    assert cfg["button_1"] == {"short_press": "scene.bright", "long_press": "scene.off"}   # unknown event + empty dropped
+    assert cfg["button_2"] == {"double_press": "script.gate"}                              # trimmed
+    assert "button_3" not in cfg and "button_4" not in cfg                                  # no usable targets
+    assert sa.clean_scene_actions({}) is None and sa.clean_scene_actions("x") is None
+
+
+def test_weather_settings():
+    ws = _load("weather_settings")
+    cfg = ws.clean_weather_settings({"wind_limit": "20", "gust_limit": 40, "temp_high": 35,
+                                     "wind_action": " switch.siren ", "auto_off": True, "hysteresis": 3})
+    assert cfg["wind_limit"] == 20.0 and cfg["gust_limit"] == 40.0 and cfg["temp_high"] == 35.0
+    assert cfg["wind_action"] == "switch.siren" and cfg["auto_off"] is True and cfg["hysteresis"] == 3.0
+    assert "temp_low" not in cfg and "gust_action" not in cfg
+    # an action with no limit does nothing → not stored
+    assert ws.clean_weather_settings({"wind_action": "switch.x"}) is None
+    assert ws.clean_weather_settings({}) is None and ws.clean_weather_settings("x") is None
+
+
 def test_load_tracker():
     t0 = T("2026-10-14 00:00"); day = "2026-10-14"
     tr = usg.LoadTracker()

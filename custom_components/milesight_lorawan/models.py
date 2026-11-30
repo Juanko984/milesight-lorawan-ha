@@ -252,10 +252,13 @@ MODELS: dict[str, Model] = {
     "GS524N": Model("GS524N", "GS524N smoke detector", decode_gs524n, frozenset({"gs524n", "smoke", "battery"}),
                     minmax_fields=(), defaults=(("smoke_alarm", False), ("battery_low_alarm", False), ("removed", False),
                                                 ("device_fault", False))),
+    # The GS601 is a vape detector, not a presence sensor: it has no occupancy/PIR hardware, so it must not appear
+    # on the Occupancy / Spaces dashboards. (Its payload's 0x12 byte is still decoded for Milesight parity, just
+    # not surfaced as a tracked "space".)
     "GS601": Model("GS601", "GS601 vape detector", decode_gs601,
-                   frozenset({"gs601", "vape", "env", "battery", "occupancy", "sensor_error"}),
+                   frozenset({"gs601", "vape", "env", "battery", "sensor_error"}),
                    minmax_fields=("temperature", "humidity", "vaping_index", "pm2_5", "tvoc"),
-                   occupancy_fn=_presence, counting=False, defaults=_GS601_DEF),
+                   counting=False, defaults=_GS601_DEF),
     "AT101": Model("AT101", "AT101 GNSS / Wi-Fi asset tracker", decode_at101,
                    frozenset({"at101", "battery", "moving", "away"}), minmax_fields=("temperature",),
                    defaults=(("temperature_alarm_active", False),)),

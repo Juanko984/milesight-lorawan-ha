@@ -2,6 +2,45 @@
 
 All notable changes to this integration. Versions follow the GitHub releases / HACS updates.
 
+## 0.200.0
+- **Weather card: limits, colours, animation and actions.** The WS90 weather card gains a ⚙ settings panel to
+  set **wind, gust and temperature limits**:
+  - **Colours & animation when a limit is crossed** — the wind speed and the compass arrow turn red and the
+    compass grows a spinning "gust ring", a **High wind** badge appears, and the temperature pulses red (over
+    high) or blue (under low).
+  - **Actions on a limit** — optionally pick a siren, relay, switch or light to **turn on** when wind / gust /
+    temperature crosses its limit (e.g. wind over 20 km/h → siren), and turn it **back off** when it clears if
+    auto-off is set. Hysteresis stops it chattering around the limit. Runs server-side, so it fires whether or
+    not the dashboard is open.
+  - Settings are stored per station (by DevEUI).
+- *Placement note:* the weather card self-discovers the WS90 wherever it lives, and already appears on both the
+  Building and Farm dashboards (on Farm it sits beside the soil card).
+
+## 0.199.0
+- **Button actions for WS scene panels (WS101 / WS136 / WS156).** The Scene-buttons card now has an **Edit
+  button actions** editor: pick a scene, script, switch or light to turn on for each button and each press type
+  — **short, double and long press**. When the panel reports a press, the integration fires the mapped action
+  (`homeassistant.turn_on`). Each button tile also shows its configured actions at a glance. Mappings are stored
+  per device (by DevEUI).
+  - *Note:* the WS156's e-ink button labels can only be set locally on the device via Milesight ToolBox + NFC —
+    Milesight provides no LoRaWAN downlink for the screen — so labels can't be edited/pushed from the dashboard
+    the way the DS3604 content is. This release adds the button **actions**; the on-screen labels stay a ToolBox step.
+
+## 0.198.0
+- **GS601 no longer appears as an occupancy sensor.** The GS601 is a vape detector with no occupancy/PIR
+  hardware, so it was wrongly listed on the Occupancy / Spaces dashboards (a utilisation ring stuck at "Free ·
+  0 sessions"). It no longer gets a "space" role. Its payload is still decoded unchanged for Milesight-decoder
+  parity; the occupancy channel is simply not surfaced as a tracked space. It remains a vape / air-quality
+  sensor and still drives the Washrooms dashboard.
+
+## 0.197.0
+- **TS302 (two-probe) widget fixes.** A TS probe has two channels — 2 temperatures, 2 doors, or one of each —
+  never two temperatures *and* a door. When both probes are temperature, the card no longer shows a stray door
+  row, door chip or "+ 1 contact" in the header.
+- **Timestamps on the two-probe graph.** The combined Probe 1 / Probe 2 chart now has the same timeline as the
+  single-probe charts: a hover tooltip showing the date/time and each probe's value at that point, a vertical
+  cursor, and start/now time labels under the chart.
+
 ## 0.196.0
 - **"At a glance" band no longer squashed — it spans the full width like the coop page.** The KPI band was
   being packed into one narrow masonry column (so 7 tiles crammed into ~380 px and wrapped vertically). Two fixes:

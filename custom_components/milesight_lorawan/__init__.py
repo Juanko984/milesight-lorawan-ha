@@ -137,6 +137,39 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     domain_data["ds3604_tpl_ws"] = True
             except Exception:  # noqa: BLE001
                 _LOGGER.warning("Could not set up DS3604 uploaded templates", exc_info=True)
+            # Per-button actions for WS scene panels (WS101 / WS136 / WS156): press → turn on a scene / script
+            try:
+                from .scene_actions import SceneActionStore
+                from .scene_ws import register as register_scene_ws
+                scene_actions = SceneActionStore(hass)
+                await scene_actions.async_load()
+                hub.scene_actions = scene_actions
+                if not domain_data.get("scene_ws"):
+                    register_scene_ws(hass)
+                    domain_data["scene_ws"] = True
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning("Could not set up scene-panel button actions", exc_info=True)
+            # Weather-station limits: colour / animate the card and fire a siren / relay when wind, gust or temp crosses
+            try:
+                from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+                from .weather_settings import WeatherSettingsStore
+                from .weather_ctl import WeatherController
+                from .weather_ws import register as register_weather_ws
+                weather_settings = WeatherSettingsStore(hass)
+                await weather_settings.async_load()
+                hub.weather_settings = weather_settings
+                if not domain_data.get("weather_ws"):
+                    register_weather_ws(hass)
+                    domain_data["weather_ws"] = True
+                if not domain_data.get("weather_ctl"):
+                    wctl = WeatherController(hass, weather_settings)
+                    domain_data["weather_ctl"] = wctl
+                    if hass.is_running:
+                        wctl.reconfigure()
+                    else:
+                        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, lambda _e: wctl.reconfigure())
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning("Could not set up weather-station limit actions", exc_info=True)
         except Exception:  # noqa: BLE001 - short-stay bookings are a convenience, never block the gateway
             _LOGGER.warning("Could not set up short-stay bookings", exc_info=True)
         try:

@@ -1155,8 +1155,8 @@ class DeviceRuntime:
 
     def _space_applies(self) -> bool:
         """Anything that senses whether a space is in use: a presence / occupancy sensor (VS34x/37x, WS203,
-        WT401, AM-L, VS330, GS601 …) or a plain PIR / motion sensor (WS202, AM PIR). Not a people counter
-        (its own card) and not the VS321 workplace sensor."""
+        WT401, AM-L, VS330 …) or a plain PIR / motion sensor (WS202, AM PIR). Not a people counter (its own
+        card), not the VS321 workplace sensor, and not the GS601 (a vape detector with no occupancy hardware)."""
         if self._counter_applies() or self.model.key == "VS321":
             return False
         return self.occupancy is not None or bool(self.model.features & {"motion", "pir"})
@@ -1570,9 +1570,18 @@ class DeviceRuntime:
         last = max((b["last_at"] for b in buttons if b["last_at"]), default=None)
         recent = max((b for b in buttons if b["last_at"]), key=lambda b: b["last_at"], default=None)
         summary = (f"{recent['label']} · {recent['last_label']}" if recent else "No presses yet")
+        actions = {}
+        for hub in (self.hass.data.get(DOMAIN, {}).get("hubs") or {}).values():
+            store = getattr(hub, "scene_actions", None)
+            if store is not None:
+                actions = store.get(self.deveui)
+                break
         return {
             "milesight_role": "scene_panel", "device": self.entry.title, "area": self._area(), "model": self.model.key,
-            "events": [_EVENT_LABEL.get(e, e) for e in self.model.event_types], "buttons": buttons,
+            "deveui": self.deveui,
+            "events": [_EVENT_LABEL.get(e, e) for e in self.model.event_types],
+            "event_keys": list(self.model.event_types), "actions": actions,
+            "buttons": buttons,
             "last_press": last, "summary": summary, "battery": _nz(v.get("battery")),
             "last_seen": self.meta.get("last_seen"),
         }
@@ -1923,8 +1932,15 @@ class DeviceRuntime:
         trend, forecast, p_sev = _wc.pressure_trend(delta3h)
         uv_label, uv_sev = _wc.uv_risk(uvi)
         feels = _heat_index(temp, hum) if temp is not None and hum is not None else temp
+        wx_settings = {}
+        for hub in (self.hass.data.get(DOMAIN, {}).get("hubs") or {}).values():
+            store = getattr(hub, "weather_settings", None)
+            if store is not None:
+                wx_settings = store.get(self.deveui)
+                break
         return {
-            "milesight_role": "weather", "device": self.entry.title,
+            "milesight_role": "weather", "device": self.entry.title, "deveui": self.deveui,
+            "wx_settings": wx_settings,
             "area": self._area(), "model": "WS90",
             "temperature": temp, "humidity": hum, "feels_like": None if feels is None else round(feels, 1),
             "condition": _wc.condition(rain, uvi, val.get("light")),
@@ -2560,8 +2576,24 @@ class DeviceRuntime:
             "deveui": self.deveui, "device": self.entry.title, "model": self.model.key,
             "button": key, "event_type": event_type,
         })
+        self._run_scene_action(key, event_type)
         if "ds3604" in self.model.features:
             self._guest_call(ts, event_type)
+
+    def _run_scene_action(self, key: str, event_type: str) -> None:
+        """Fire the host-configured action for this button + press type (turn on a scene / script / switch)."""
+        try:
+            for hub in (self.hass.data.get(DOMAIN, {}).get("hubs") or {}).values():
+                store = getattr(hub, "scene_actions", None)
+                if store is None:
+                    continue
+                target = store.action_for(self.deveui, key, event_type)
+                if target:
+                    self.hass.async_create_task(self.hass.services.async_call(
+                        "homeassistant", "turn_on", {"entity_id": target}))
+                return
+        except Exception:  # noqa: BLE001 - an action is a convenience, never break decoding
+            _LOGGER.debug("Scene action failed for %s %s/%s", self.deveui, key, event_type, exc_info=True)
 
     # --------------------------------------------------------- DS3604 guest call
     def _guest_display_cfg(self, area: str | None) -> dict:

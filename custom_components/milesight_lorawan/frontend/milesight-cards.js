@@ -739,6 +739,12 @@
       this._render();
     }
     _setWin(w) { this._win = w; this._load(); this._render(); }
+    _axisStart(t) {
+      try { const d = new Date(t);
+        return this._window() === "7d" ? d.toLocaleDateString(undefined, { weekday: "short" })
+          : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+      } catch (e) { return ""; }
+    }
     _render() {
       if (!this._hass) return;
       const ids = this._ents(), S = this._hass.states, labels = this._cfg.labels || [], colors = this._cfg.colors || TREND_PALETTE;
@@ -747,7 +753,7 @@
       this._css = this._style();
       const data = this._data || {};
       const t0 = winStart(this._window()), t1 = Date.now(), W = 1000, Hh = 140;
-      const lines = [], legend = [];
+      const lines = [], legend = [], series = [];
       ids.forEach((id, i) => {
         const st = S[id]; if (!st) return;
         const col = colors[i % colors.length], a = st.attributes, unit = a.unit_of_measurement || "";
@@ -760,13 +766,43 @@
         lines.push(`<path d="${d}" fill="none" stroke="${col}" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round" opacity="0.92"/>`);
         const last = pts[pts.length - 1];
         lines.push(`<circle cx="${(((last[0] - t0) / (t1 - t0 || 1)) * W).toFixed(1)}" cy="${((Hh - 8) - ((last[1] - mn) / sp) * (Hh - 16)).toFixed(1)}" r="2.8" fill="${col}"/>`);
+        series.push({ label: labels[i] || shortName(a, id), col, pts, unit });
       });
+      let chart;
+      if (lines.length) {
+        // hover tooltip: snap to the nearest sample and show its date/time + each probe's value (parity with the
+        // single-probe trend, which the two-probe chart previously lacked)
+        const svg = svgNS(`<svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" style="width:100%;height:150px;display:block">${lines.join("")}</svg>`);
+        const hvLine = h("span", { class: "mthv-line" }), hvTip = h("div", { class: "mthv-tip" });
+        const hv = h("div", { class: "mthv" }, [hvLine, hvTip]);
+        const fmtT = (t) => { try { return new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }); } catch (e) { return ""; } };
+        const fmtDT = (t) => { try { return new Date(t).toLocaleDateString(undefined, { day: "2-digit", month: "short" }) + ", " + fmtT(t); } catch (e) { return ""; } };
+        const near = (pts, tt) => { let bi = 0, bd = Infinity; for (let j = 0; j < pts.length; j++) { const dd = Math.abs(pts[j][0] - tt); if (dd < bd) { bd = dd; bi = j; } } return pts[bi]; };
+        const onMove = (e) => {
+          const r = e.currentTarget.getBoundingClientRect(); if (!r.width) return;
+          const cx = e.touches && e.touches[0] ? e.touches[0].clientX : e.clientX;
+          const mx = clamp((cx - r.left) / r.width, 0, 1), tt = t0 + mx * (t1 - t0);
+          let shown = tt;
+          const rows = series.map((s) => { const p = near(s.pts, tt); shown = p[0];
+            const v = p[1] == null ? "—" : (Math.abs(p[1]) >= 100 ? Math.round(p[1]) : +p[1].toFixed(1));
+            return `<span><i style="background:${s.col}"></i>${esc(s.label)} <b>${v}${s.unit ? " " + esc(s.unit) : ""}</b></span>`; }).join("");
+          hv.style.display = "block"; hvLine.style.left = (mx * 100).toFixed(2) + "%";
+          hvTip.innerHTML = `<div class="mthv-t">${fmtDT(shown)}</div>${rows}`;
+          const rightish = mx > 0.58;
+          hvTip.style.left = rightish ? "auto" : (mx * 100).toFixed(2) + "%";
+          hvTip.style.right = rightish ? ((1 - mx) * 100).toFixed(2) + "%" : "auto";
+        };
+        const onLeave = () => { hv.style.display = "none"; };
+        chart = h("div", { class: "mtchart", onmousemove: onMove, onmouseleave: onLeave, ontouchmove: onMove, ontouchend: onLeave }, [svg, hv]);
+      } else {
+        chart = h("div", { class: "muted", style: { fontSize: "12px", padding: "16px 2px" } }, this._data ? "No history in this window yet." : "Loading…");
+      }
       const body = [
         h("div", { class: "mthead" }, [this._cfg.title && this._cfg.title !== false ? h("p", { class: "mttitle" }, esc(this._cfg.title)) : h("span", {}), toggle]),
         h("div", { class: "mtleg" }, legend),
-        lines.length ? svgNS(`<svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" style="width:100%;height:150px;display:block">${lines.join("")}</svg>`)
-          : h("div", { class: "muted", style: { fontSize: "12px", padding: "16px 2px" } }, this._data ? "No history in this window yet." : "Loading…"),
-      ];
+        chart,
+        lines.length ? h("div", { class: "mtaxis" }, [h("span", {}, this._axisStart(t0)), h("span", {}, "now")]) : null,
+      ].filter(Boolean);
       this._card(h("div", { class: "wrap" }, body));
     }
     _style() {
@@ -781,6 +817,15 @@
         .mtlg .sw{width:10px;height:10px;border-radius:3px;flex:0 0 auto}
         .mtlg b{font-weight:700;color:var(--ms-ink)}
         .mtlg .u{font-size:11px}
+        .mtchart{position:relative;touch-action:pan-y}
+        .mthv{position:absolute;inset:0;display:none;pointer-events:none}
+        .mthv-line{position:absolute;top:0;bottom:0;width:1px;background:var(--ms-ink2);opacity:.45;transform:translateX(-.5px)}
+        .mthv-tip{position:absolute;top:2px;background:var(--ms-card,var(--card-background-color,#fff));border:1px solid var(--ms-line);border-radius:7px;padding:5px 8px;font-size:11px;color:var(--ms-ink);white-space:nowrap;box-shadow:0 2px 9px rgba(0,0,0,.2);z-index:2}
+        .mthv-tip .mthv-t{font-size:10px;color:var(--ms-ink2);margin-bottom:3px}
+        .mthv-tip span{display:flex;align-items:center;gap:6px;line-height:1.5}
+        .mthv-tip i{width:8px;height:8px;border-radius:2px;display:inline-block;flex:0 0 auto}
+        .mthv-tip b{font-weight:700;color:var(--ms-ink)}
+        .mtaxis{display:flex;justify-content:space-between;font-size:10px;color:var(--ms-ink2);margin-top:4px}
       `;
     }
   }
@@ -5093,15 +5138,19 @@
       if (c.indexOf("cloud") >= 0) return svgNS(`<svg viewBox="0 0 64 64" width="66" height="66"><path d="M20 44a12 12 0 010-24 14 14 0 0126 6 10 10 0 01-2 18H20z" fill="#b0bec5"/></svg>`);
       return svgNS(`<svg viewBox="0 0 64 64" width="66" height="66"><circle cx="32" cy="30" r="13" fill="#ffca28"/><g stroke="#ffca28" stroke-width="3" stroke-linecap="round"><path d="M32 6v7M32 47v7M9 30h7M48 30h7M15 13l5 5M44 42l5 5M49 13l-5 5M20 42l-5 5"/></g></svg>`);
     }
-    _compass(deg) {
+    _compass(deg, over) {
       const d = num(deg); const rot = d == null ? 0 : d;
-      return svgNS(`<svg viewBox="0 0 66 66" width="64" height="64">
+      // over a wind/gust limit: the arrow turns red and pulses, and a dashed "gust ring" spins around the compass
+      const ring = over ? `<circle class="gustring" cx="33" cy="33" r="26" fill="none" stroke="var(--ms-bad)" stroke-width="2" stroke-dasharray="4 7" opacity="0.85"/>` : "";
+      const arrow = d == null ? "" : `<g transform="rotate(${rot} 33 33)"><path class="warr${over ? " over" : ""}" d="M33 15 L39 40 L33 34 L27 40 Z" fill="var(--ms-accent)"/></g>`;
+      return svgNS(`<svg viewBox="0 0 66 66" width="64" height="64" class="wcompass${over ? " over" : ""}">
         <circle cx="33" cy="33" r="30" fill="none" stroke="var(--ms-line)" stroke-width="2"/>
+        ${ring}
         <text x="33" y="12" text-anchor="middle" font-size="9" fill="var(--ms-ink2)">N</text>
         <text x="33" y="61" text-anchor="middle" font-size="9" fill="var(--ms-ink2)">S</text>
         <text x="58" y="36" text-anchor="middle" font-size="9" fill="var(--ms-ink2)">E</text>
         <text x="8" y="36" text-anchor="middle" font-size="9" fill="var(--ms-ink2)">W</text>
-        ${d == null ? "" : `<g transform="rotate(${rot} 33 33)"><path d="M33 15 L39 40 L33 34 L27 40 Z" fill="var(--ms-accent)"/></g>`}
+        ${arrow}
       </svg>`);
     }
     _tile(icon, cls, value, unit, label, labelHtml) {
@@ -5115,29 +5164,38 @@
     _block(st) {
       const a = st.attributes, temp = num(a.temperature), feels = num(a.feels_like), hum = num(a.humidity);
       const windSev = a.wind_severity, gust = num(a.gust), rate = num(a.rain), today = num(a.rain_today);
-      const press = num(a.pressure), uvi = num(a.uvi), light = num(a.light);
+      const press = num(a.pressure), uvi = num(a.uvi), light = num(a.light), wspd = num(a.wind_speed);
+      const dev = a.deveui, s = a.wx_settings || {}, unit = a.wind_unit || "km/h";
+      // limit crossings drive the colours + animation (and, server-side, the configured siren / relay)
+      const windOver = s.wind_limit != null && wspd != null && wspd >= num(s.wind_limit);
+      const gustOver = s.gust_limit != null && gust != null && gust >= num(s.gust_limit);
+      const tempHot = s.temp_high != null && temp != null && temp >= num(s.temp_high);
+      const tempCold = s.temp_low != null && temp != null && temp <= num(s.temp_low);
+      const anyWind = windOver || gustOver, editing = this._wedit === dev;
       const head = h("div", { class: "whd" }, [
         h("div", { class: "wic" }, [h("ha-icon", { icon: this._condIcon(a.condition) })]),
         h("div", { class: "whl" }, [h("div", { class: "whn" }, esc(a.device || "Weather")),
           h("div", { class: "whs" }, "WS90" + (a.area ? " · " + esc(a.area) : ""))]),
+        anyWind ? h("span", { class: "wbadge" }, [h("ha-icon", { icon: "mdi:weather-windy", style: { "--mdc-icon-size": "14px" } }), " High wind"]) : null,
         h("span", { class: "wdot" }, [h("i", {}), " " + ago(a.last_seen ? a.last_seen * 1000 : null)]),
-      ]);
+        dev ? h("button", { class: "wgear", title: "Limits & actions", onclick: () => { this._wedit = editing ? null : dev; this._render(); } }, [h("ha-icon", { icon: "mdi:cog-outline" })]) : null,
+      ].filter(Boolean));
       const hero = h("div", { class: "whero" }, [
         h("div", {}, [
-          h("div", { class: "wtemp" }, [temp == null ? "—" : String(temp.toFixed(1)), h("sup", {}, "°C")]),
+          h("div", { class: "wtemp" + (tempHot ? " hot" : tempCold ? " cold" : "") }, [temp == null ? "—" : String(temp.toFixed(1)), h("sup", {}, "°C")]),
           h("div", { class: "wcond" }, [esc(a.condition || ""),
             h("small", {}, (feels != null ? `feels ${feels.toFixed(1)}°` : "")
               + (feels != null && hum != null ? " · " : "") + (hum != null ? `humidity ${Math.round(hum)}%` : ""))]),
         ]),
         h("div", { class: "wglyph" }, [this._glyph(a.condition)]),
       ]);
-      const wind = h("div", { class: "wwind" }, [this._compass(a.wind_direction),
+      const wind = h("div", { class: "wwind" + (anyWind ? " windy" : "") }, [this._compass(a.wind_direction, anyWind),
         h("div", { class: "wwtx" }, [
-          h("div", { class: "wwv" }, [a.wind_speed == null ? "—" : String(Math.round(num(a.wind_speed))),
-            h("small", {}, " " + (a.wind_unit || "km/h"))]),
+          h("div", { class: "wwv" + (windOver ? " over" : "") }, [wspd == null ? "—" : String(Math.round(wspd)),
+            h("small", {}, " " + unit)]),
           h("div", { class: "wwl" }, ["from ", h("b", {}, esc(a.wind_compass || "—")), " · gust ",
-            h("b", gust != null && windSev !== "ok" ? { class: "warn" } : {},
-              gust == null ? "—" : `${Math.round(gust)} ${a.wind_unit || "km/h"}`)])]),
+            h("b", (gustOver || (gust != null && windSev !== "ok")) ? { class: "warn" } : {},
+              gust == null ? "—" : `${Math.round(gust)} ${unit}`)])]),
       ]);
       const rainLbl = today != null
         ? h("div", { class: "wtk" }, rate ? ["today · ", h("b", {}, `${rate} mm/h`)] : "today · dry")
@@ -5152,7 +5210,51 @@
         this._tile("mdi:white-balance-sunny", "", light != null ? +(light / 1000).toFixed(light < 10000 ? 1 : 0) : null,
           "klx", this._lux(light)),
       ]);
-      return h("div", { class: "wblock" }, [head, hero, wind, tiles]);
+      return h("div", { class: "wblock" }, [head, hero, wind, tiles, editing ? this._wEditor(st) : null].filter(Boolean));
+    }
+    _targets() {
+      const S = this._hass.states;
+      return Object.keys(S).filter((id) => /^(switch|light|script|scene|input_boolean|automation|siren|fan)\./.test(id)).sort();
+    }
+    _wdraft(dev, s) { this._wdrafts = this._wdrafts || {}; if (!this._wdrafts[dev]) this._wdrafts[dev] = Object.assign({}, s); return this._wdrafts[dev]; }
+    _setW(dev, k, v) { const d = this._wdrafts[dev]; if (d) { if (v === "" || v == null) delete d[k]; else d[k] = v; } }
+    async _saveW(dev) {
+      const d = this._wdrafts[dev] || {};
+      const out = {};
+      for (const k of ["wind_limit", "gust_limit", "temp_high", "temp_low", "hysteresis"]) if (d[k] !== "" && d[k] != null) out[k] = Number(d[k]);
+      for (const k of ["wind_action", "gust_action", "temp_high_action", "temp_low_action"]) if (d[k]) out[k] = d[k];
+      if (d.auto_off) out.auto_off = true;
+      try { const r = await this._hass.callWS({ type: "milesight_lorawan/weather_settings/set", deveui: dev, settings: out });
+        this._wmsg = (r && r.ok) ? "✓ Saved" : "Could not save"; }
+      catch (e) { this._wmsg = "Could not save — " + ((e && e.message) || "error"); }
+      this._wedit = null; delete (this._wdrafts || {})[dev]; this._render();
+      setTimeout(() => { this._wmsg = null; this._render(); }, 5000);
+    }
+    _wEditor(st) {
+      const a = st.attributes, dev = a.deveui, d = this._wdraft(dev, a.wx_settings || {});
+      const tgts = this._targets(), dlId = "wxtg-" + String(dev || "x").replace(/[^a-z0-9]/gi, "");
+      const unit = a.wind_unit || "km/h";
+      const row = (label, limKey, actKey, lunit) => {
+        const inp = h("input", { class: "wxfi", type: "text", placeholder: "entity to turn on", value: d[actKey] || "", oninput: (e) => this._setW(dev, actKey, e.target.value) });
+        inp.setAttribute("list", dlId);
+        return h("div", { class: "wxrow" }, [
+          h("label", { class: "wxf wxf-n" }, [h("span", {}, label), h("input", { class: "wxfi", type: "number", step: "1", placeholder: "—", value: d[limKey] == null ? "" : String(d[limKey]), oninput: (e) => this._setW(dev, limKey, e.target.value) }), h("i", { class: "wxu" }, lunit)]),
+          h("label", { class: "wxf wxf-a" }, [h("span", {}, "→ turn on"), inp]),
+        ]);
+      };
+      return h("div", { class: "wxeditor" }, [
+        h("div", { class: "wxhelp" }, "Set a limit to colour and animate the card when it's crossed, and (optionally) turn on a siren, relay or light. With auto-off, it turns back off when the reading clears."),
+        row("Wind over", "wind_limit", "wind_action", unit),
+        row("Gust over", "gust_limit", "gust_action", unit),
+        row("Temp over", "temp_high", "temp_high_action", "°C"),
+        row("Temp under", "temp_low", "temp_low_action", "°C"),
+        h("datalist", { id: dlId }, tgts.map((id) => h("option", { value: id }))),
+        h("label", { class: "wxoff" }, [h("input", { type: "checkbox", checked: !!d.auto_off, onchange: (e) => this._setW(dev, "auto_off", e.target.checked ? true : "") }), " Turn the action back off when the reading drops below the limit"]),
+        h("div", { class: "wxbtns" }, [
+          h("button", { class: "scbtnp primary", onclick: () => this._saveW(dev) }, "Save"),
+          h("button", { class: "scbtnp", onclick: () => { this._wedit = null; delete (this._wdrafts || {})[dev]; this._render(); } }, "Cancel"),
+        ]),
+      ]);
     }
     _render() {
       if (!this._hass) return;
@@ -5185,6 +5287,28 @@
         .wtile.uvh .wti{background:color-mix(in srgb,var(--ms-warn) 18%,transparent);color:var(--ms-warn)}
         .wtd{min-width:0} .wtv{font-size:16px;font-weight:650;font-variant-numeric:tabular-nums} .wtv small{font-size:11px;color:var(--ms-ink2);font-weight:500}
         .wtk{font-size:11px;color:var(--ms-ink2);margin-top:1px} .wtk b{color:var(--ms-ink);font-weight:600}
+        /* limit crossings: colours + animation */
+        .wtemp.hot{color:var(--ms-bad);animation:wxpulse 1.6s ease-in-out infinite}
+        .wtemp.cold{color:#4aa3ff;animation:wxpulse 1.6s ease-in-out infinite}
+        .wwv.over{color:var(--ms-bad)}
+        .wbadge{display:inline-flex;align-items:center;gap:3px;font-size:10.5px;font-weight:700;color:var(--ms-bad);background:color-mix(in srgb,var(--ms-bad) 14%,transparent);border-radius:999px;padding:2px 8px;flex:0 0 auto;animation:wxpulse 1.3s ease-in-out infinite}
+        .wwind.windy{border-color:color-mix(in srgb,var(--ms-bad) 30%,var(--ms-line))}
+        .wcompass .warr.over{fill:var(--ms-bad);transform-box:fill-box;transform-origin:center;animation:wxpulse 1s ease-in-out infinite}
+        .wcompass .gustring{transform-origin:33px 33px;animation:wxspin 2.6s linear infinite}
+        .wgear{margin-left:4px;flex:0 0 auto;border:1px solid var(--ms-line);background:var(--ms-surface);color:var(--ms-ink2);border-radius:8px;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer} .wgear ha-icon{--mdc-icon-size:16px}
+        @keyframes wxpulse{0%,100%{opacity:1}50%{opacity:.4}}
+        @keyframes wxspin{to{transform:rotate(360deg)}}
+        .wxeditor{margin-top:12px;border-top:1px solid var(--ms-line);padding-top:12px}
+        .wxhelp{font-size:11px;color:var(--ms-ink2);margin-bottom:10px;line-height:1.4}
+        .wxrow{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:9px}
+        .wxf{display:flex;flex-direction:column;gap:3px;position:relative} .wxf span{font-size:10px;color:var(--ms-ink2)}
+        .wxf-n{flex:0 0 118px} .wxf-a{flex:1 1 180px}
+        .wxfi{font:inherit;font-size:12.5px;color:var(--ms-ink);background:var(--ms-surface);border:1px solid var(--ms-line);border-radius:7px;padding:6px 8px;color-scheme:dark light}
+        .wxu{position:absolute;right:9px;bottom:7px;font-size:10.5px;color:var(--ms-ink2);font-style:normal;pointer-events:none}
+        .wxoff{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--ms-ink2);margin:2px 0 11px}
+        .wxbtns{display:flex;gap:8px}
+        .scbtnp{font:inherit;font-size:12px;color:var(--ms-ink);background:var(--ms-surface);border:1px solid var(--ms-line);border-radius:8px;padding:6px 13px;cursor:pointer}
+        .scbtnp.primary{background:var(--ms-accent);border-color:var(--ms-accent);color:#fff}
       `;
       const items = this._find();
       if (!items.length) { this.style.display = "none"; if (this.shadowRoot) this.shadowRoot.textContent = ""; return; }
@@ -7540,8 +7664,9 @@
     _block(st) {
       const a = st.attributes, probes = a.probes || [], doors = a.doors || [];
       const err = a.sensor_error && a.sensor_error !== "OK";
+      const showDoors = probes.length < 2;                 // 2 temp probes leave no channel for a door contact
       const sub = [probes.length ? (probes.length + (probes.length === 1 ? " probe" : " probes")) : null,
-        doors.length ? (doors.length + (doors.length === 1 ? " contact" : " contacts")) : null].filter(Boolean).join(" + ");
+        (showDoors && doors.length) ? (doors.length + (doors.length === 1 ? " contact" : " contacts")) : null].filter(Boolean).join(" + ");
       const head = h("div", { class: "ahd" }, [
         h("div", { class: "aic" + (a.alarm ? " bad" : "") }, [h("ha-icon", { icon: probes.length ? "mdi:thermometer" : "mdi:door" })]),
         h("div", { class: "ahl" }, [h("div", { class: "ahn" }, esc(a.device || "Probe")),
@@ -7568,7 +7693,9 @@
       } else {
         probes.forEach((p, i) => { body = body.concat(this._probe(st, p, i)); });
       }
-      for (const d of doors) {
+      // A TS probe has two channels: 2 temp, 2 door, or 1+1 — never 2 temp AND a door. With both probes in use
+      // there is no door channel, so suppress any stray door state rather than show an impossible third channel.
+      if (showDoors) for (const d of doors) {
         body.push(h("div", { class: "tpdoorrow " + (d.open ? "open" : "closed") }, [
           h("ha-icon", { icon: d.open ? "mdi:door-open" : "mdi:door-closed" }),
           h("div", { class: "tpdmeta" }, [h("div", { class: "tpname" }, esc(d.label || "Door")),
@@ -7577,7 +7704,7 @@
       }
       const chips = [];
       if (a.humidity != null) chips.push(h("div", { class: "tpchip" }, [h("ha-icon", { icon: "mdi:water-percent" }), " Humidity ", h("b", {}, Math.round(a.humidity) + " %")]));
-      if (a.door != null) chips.push(h("div", { class: "tpchip " + (a.door ? "open" : "closed") }, [h("ha-icon", { icon: a.door ? "mdi:door-open" : "mdi:door-closed" }), " Door ", h("b", {}, a.door ? "Open" : "Closed")]));
+      if (a.door != null && showDoors) chips.push(h("div", { class: "tpchip " + (a.door ? "open" : "closed") }, [h("ha-icon", { icon: a.door ? "mdi:door-open" : "mdi:door-closed" }), " Door ", h("b", {}, a.door ? "Open" : "Closed")]));
       for (const e of (a.extra || [])) chips.push(h("div", { class: "tpchip" + (e.active ? " warnchip" : "") }, [h("ha-icon", { icon: e.icon }), " " + e.label + " ", h("b", {}, e.active ? "Alarm" : "OK")]));
       if (chips.length) body.push(h("div", { class: "tpchips" }, chips));
       if (err) body.push(h("div", { class: "tperr" }, [h("ha-icon", { icon: "mdi:alert", style: { "--mdc-icon-size": "15px" } }), " " + esc(a.sensor_error)]));
@@ -7641,19 +7768,63 @@
       return out.sort((x, y) => String(x.attributes.device).localeCompare(String(y.attributes.device)));
     }
     _watch() { return this._hass ? this._find().map((s) => s.entity_id) : null; }
-    _btn(b) {
-      const pressed = b.last_at != null;
+    _evLabel(ev) { return { short_press: "Short", double_press: "Double", long_press: "Long", press: "Press", single_click: "Single", double_click: "Double" }[ev] || ev; }
+    _targets() {                 // entities a press can turn on (scene / script / switch / light / …)
+      const S = this._hass.states;
+      return Object.keys(S).filter((id) => /^(script|scene|switch|light|input_boolean|automation|button|fan|cover)\./.test(id)).sort();
+    }
+    _actsFor(a, bkey) { return (a.actions || {})[bkey] || {}; }
+    _adraft(dev, a) { this._adrafts = this._adrafts || {}; if (!this._adrafts[dev]) this._adrafts[dev] = JSON.parse(JSON.stringify(a.actions || {})); return this._adrafts[dev]; }
+    _setAction(dev, bkey, ev, val) {
+      const d = this._adrafts[dev]; if (!d) return; d[bkey] = d[bkey] || {};
+      if (val && val.trim()) d[bkey][ev] = val.trim(); else delete d[bkey][ev];
+      if (!Object.keys(d[bkey]).length) delete d[bkey];
+    }
+    async _saveActions(dev) {
+      try { const r = await this._hass.callWS({ type: "milesight_lorawan/scene_actions/set", deveui: dev, actions: this._adrafts[dev] || {} });
+        this._savedMsg = (r && r.ok) ? "✓ Actions saved" : "Could not save"; }
+      catch (e) { this._savedMsg = "Could not save — " + ((e && e.message) || "error"); }
+      this._editDev = null; delete (this._adrafts || {})[dev]; this._render();
+      setTimeout(() => { this._savedMsg = null; this._render(); }, 5000);
+    }
+    _btn(a, b) {
+      const pressed = b.last_at != null, acts = this._actsFor(a, b.key), keys = Object.keys(acts);
       return h("div", { class: "scbtn" + (pressed ? " on" : "") }, [
         h("div", { class: "scic" }, [h("ha-icon", { icon: pressed ? "mdi:gesture-tap" : "mdi:gesture-tap-button" })]),
         h("div", { class: "scmeta" }, [
           h("div", { class: "scname" }, esc(b.label)),
           h("div", { class: "sclast" }, pressed ? esc(b.last_label) + " · " + ago(b.last_at * 1000) : "—"),
-        ]),
+          keys.length ? h("div", { class: "scact" }, keys.map((ev) => this._evLabel(ev) + " → " + acts[ev].replace(/^[^.]+\./, "")).join(" · ")) : null,
+        ].filter(Boolean)),
         b.count_today ? h("span", { class: "sccount" }, b.count_today + "×") : null,
       ]);
     }
+    _editor(st) {
+      const a = st.attributes, dev = a.deveui, buttons = a.buttons || [];
+      const evKeys = (a.event_keys && a.event_keys.length) ? a.event_keys : ["short_press"];
+      const draft = this._adraft(dev, a);
+      const tgts = this._targets(), dlId = "sctg-" + String(dev || "x").replace(/[^a-z0-9]/gi, "");
+      const rows = buttons.map((b) => h("div", { class: "scerow" }, [
+        h("div", { class: "scelbl" }, esc(b.label)),
+        h("div", { class: "scefields" }, evKeys.map((ev) => {
+          const inp = h("input", { class: "scefi", type: "text", placeholder: "entity to turn on",
+            value: (draft[b.key] && draft[b.key][ev]) || "", oninput: (e) => this._setAction(dev, b.key, ev, e.target.value) });
+          inp.setAttribute("list", dlId);
+          return h("label", { class: "scef" }, [h("span", {}, this._evLabel(ev)), inp]);
+        })),
+      ]));
+      return h("div", { class: "sceditor" }, [
+        h("div", { class: "scehelp" }, "Pick a scene, script, switch or light to turn on for each press. The panel's labels are set on the device in Milesight ToolBox (they can't be changed over the air)."),
+        ...rows,
+        h("datalist", { id: dlId }, tgts.map((id) => h("option", { value: id }))),
+        h("div", { class: "scebtns" }, [
+          h("button", { class: "scbtnp primary", onclick: () => this._saveActions(dev) }, "Save actions"),
+          h("button", { class: "scbtnp", onclick: () => { this._editDev = null; delete (this._adrafts || {})[dev]; this._render(); } }, "Cancel"),
+        ]),
+      ]);
+    }
     _block(st) {
-      const a = st.attributes, buttons = a.buttons || [];
+      const a = st.attributes, buttons = a.buttons || [], dev = a.deveui, editing = this._editDev === dev;
       const head = h("div", { class: "ahd" }, [
         h("div", { class: "aic" }, [h("ha-icon", { icon: "mdi:gesture-tap-button" })]),
         h("div", { class: "ahl" }, [h("div", { class: "ahn" }, esc(a.device || "Scene panel")),
@@ -7661,7 +7832,10 @@
         a.battery != null ? h("span", { class: "abat" }, [h("ha-icon", { icon: "mdi:battery", style: { "--mdc-icon-size": "15px" } }), " " + Math.round(a.battery) + "%"]) : null,
         h("span", { class: "adot" }, [h("i", {}), " " + ago(a.last_seen ? a.last_seen * 1000 : null)]),
       ]);
-      return h("div", { class: "ablock" }, [head, h("div", { class: "scgrid" }, buttons.map((b) => this._btn(b)))]);
+      const actBar = dev ? h("div", { class: "scbar" }, [
+        editing ? null : h("button", { class: "scbtnp", onclick: () => { this._editDev = dev; this._render(); } }, [h("ha-icon", { icon: "mdi:gesture-double-tap", style: { "--mdc-icon-size": "14px" } }), " Edit button actions"]),
+      ].filter(Boolean)) : null;
+      return h("div", { class: "ablock" }, [head, h("div", { class: "scgrid" }, buttons.map((b) => this._btn(a, b))), actBar, editing ? this._editor(st) : null].filter(Boolean));
     }
     _render() {
       if (!this._hass) return;
@@ -7679,13 +7853,27 @@
         .scbtn.on{border-color:color-mix(in srgb,var(--ms-accent) 45%,var(--ms-line));background:color-mix(in srgb,var(--ms-accent) 7%,transparent)}
         .scic{width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;flex:0 0 auto;background:color-mix(in srgb,var(--ms-ink) 8%,transparent);color:var(--ms-ink2)} .scbtn.on .scic{background:color-mix(in srgb,var(--ms-accent) 18%,transparent);color:var(--ms-accent)} .scic ha-icon{--mdc-icon-size:17px}
         .scmeta{flex:1;min-width:0} .scname{font-size:12.5px;font-weight:650;color:var(--ms-ink)} .sclast{font-size:11px;color:var(--ms-ink2);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .scact{font-size:10px;color:var(--ms-accent);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
         .sccount{position:absolute;top:8px;right:9px;font-size:10px;font-weight:700;color:var(--ms-accent)}
+        .scbar{display:flex;gap:8px;margin-top:11px}
+        .scbtnp{font:inherit;font-size:12px;color:var(--ms-ink);background:var(--ms-surface);border:1px solid var(--ms-line);border-radius:8px;padding:6px 11px;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+        .scbtnp.primary{background:var(--ms-accent);border-color:var(--ms-accent);color:#fff}
+        .sceditor{margin-top:11px;border-top:1px solid var(--ms-line);padding-top:11px}
+        .scehelp{font-size:11px;color:var(--ms-ink2);margin-bottom:10px;line-height:1.4}
+        .scerow{display:flex;gap:12px;align-items:flex-start;padding:7px 0;border-bottom:1px solid color-mix(in srgb,var(--ms-line) 60%,transparent);flex-wrap:wrap}
+        .scelbl{flex:0 0 78px;font-size:12.5px;font-weight:650;color:var(--ms-ink);padding-top:6px}
+        .scefields{flex:1 1 260px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+        .scef{display:flex;flex-direction:column;gap:3px} .scef span{font-size:10px;color:var(--ms-ink2)}
+        .scefi{font:inherit;font-size:12px;color:var(--ms-ink);background:var(--ms-surface);border:1px solid var(--ms-line);border-radius:7px;padding:5px 8px;color-scheme:dark light}
+        .scebtns{display:flex;gap:8px;margin-top:11px}
+        .scsaved{font-size:11.5px;color:var(--ms-good);margin:6px 0 0}
       `;
       const items = this._find();
       if (!items.length) { this.style.display = "none"; if (this.shadowRoot) this.shadowRoot.textContent = ""; return; }
       this.style.display = "";
       this._card(h("div", { class: "wrap" }, [h("p", { class: "title", style: { marginBottom: "6px" } }, "Scene buttons"),
-        h("div", { class: "agrid" }, items.map((st) => this._block(st)))]));
+        this._savedMsg ? h("div", { class: "scsaved" }, this._savedMsg) : null,
+        h("div", { class: "agrid" }, items.map((st) => this._block(st)))].filter(Boolean)));
     }
   }
 
@@ -11548,7 +11736,7 @@
     [JOBS_TAG, JobsCard, "Milesight Jobs", "Plan → assign → record: a jobs board; sensor alerts raise jobs that close when the reading clears"],
     [TEAM_TAG, TeamCard, "Milesight Team", "Workers & clock-in from the mobile app; off-site clock-ins are blocked and recorded; timesheets"],
     [VIBRATION_TAG, VibrationCard, "Milesight Vibration", "WTVB01-485 condition monitoring: ISO 10816 velocity verdict, per-axis velocity, displacement and frequency"],
-    [WEATHER_TAG, WeatherCard, "Milesight Weather", "Ecowitt WS90 weather station: temperature, wind compass, rain, pressure trend, UV and light"],
+    [WEATHER_TAG, WeatherCard, "Milesight Weather", "Ecowitt WS90 weather station: temperature, wind compass, rain, pressure trend, UV and light — with wind / gust / temp limits that colour & animate the card and can turn on a siren or relay"],
     [LEVELMODEL_TAG, LevelModelCard, "Milesight Level Model", "A 2D cutaway model of each level sensor — tank, silo, dam, storm drain or waste bin — filled to the live level"],
     [SOIL_TAG, SoilCard, "Milesight Soil", "CWT 7-in-1 soil probe: moisture, temperature, pH, conductivity and N·P·K, with values flagged high/low"],
     [LIQLEVEL_TAG, LiquidLevelCard, "Milesight Liquid Level", "WoMaster WS101LL liquid level: a filled shaft with mm and % of range, plus a trend"],
@@ -11581,7 +11769,7 @@
     [OPSTASKS_TAG, OpsTasksCard, "Milesight Ops · Tasks", "A cross-vertical to-do board: add tasks, advance status, per vertical/site"],
     [LAYOUT_TAG, DynamicLayoutCard, "Milesight Dynamic Layout", "Flows a page's sections (heading + widget) into a space-filling masonry with a Packed ⇄ Rows toggle that persists per dashboard"],
     [TEMPPROBE_TAG, TempProbeCard, "Milesight Temperature Probe", "TS probe: temperature with alarm badge + threshold trend, humidity / door chips, dual probe for TS302, cold-chain tilt / light"],
-    [SCENE_TAG, SceneCard, "Milesight Scene Buttons", "WS101 / WS136 / WS156 buttons: each button's last press (type + when) and today's count"],
+    [SCENE_TAG, SceneCard, "Milesight Scene Buttons", "WS101 / WS136 / WS156 buttons: each button's last press and today's count, and an editor to run a scene / script on short / double / long press"],
     [DISPLAY_TAG, DisplayCard, "Milesight Display", "DS3604 e-ink composer: template 1/2 tabs, editable text + QR blocks, a live preview and Send / Refresh / Beep"],
     [TRACKER_TAG, TrackerCard, "Milesight Asset Tracker", "AT101 GNSS / Wi-Fi tracker: a live OpenStreetMap view, moving / geofence status, distance travelled and tamper / tilt / temperature"],
     [SUPPLIES_TAG, SuppliesCard, "Milesight Supplies", "WS201 dispensers: a roll filled to what's left, % remaining, low / out badge, days-to-empty and last refill"],

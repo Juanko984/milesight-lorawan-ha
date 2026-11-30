@@ -327,7 +327,8 @@ send("0000000000000601", bytes.fromhex("021150"))                           # va
 send("0000000000000601", bytes.fromhex("01400520001201"))                   # periodic report while vaping
 assert rt.values["vape_active"] is True and rt.values["vape_status"].startswith("Vaping detected since"), rt.values
 send("0000000000000601", bytes.fromhex("021005"))                           # deactivation
-assert rt.values["vape_active"] is False and rt.values["vape_count_today"] == 1 and rt.values["occ_occupied"] is True
+assert rt.values["vape_active"] is False and rt.values["vape_count_today"] == 1
+assert "space" not in {s.key for s in rt.extra_specs()}                       # GS601 is not an occupancy/space sensor
 print("gs ok")
 
 # AT101: map position, moving statistics and distance travelled
@@ -3118,6 +3119,23 @@ except ValueError:
     pass
 asyncio.run(_tps.async_clear("24e124000000aaaa", 1))
 assert "1" not in _tps.get("24e124000000aaaa") and _tps.get("24e124000000aaaa")["2"]         # slot 2 survives
+# scene-panel per-button actions store (WS101/WS136/WS156)
+_SceneActionStore = importlib.import_module("milesight_lorawan.scene_actions").SceneActionStore
+_sas = _SceneActionStore(hass)
+asyncio.run(_sas.async_load())
+_sc = asyncio.run(_sas.async_set("24e124000000c156", {"button_1": {"short_press": "scene.bright"}, "button_2": {}}))
+assert _sc == {"button_1": {"short_press": "scene.bright"}}
+assert _sas.action_for("24e124000000c156", "button_1", "short_press") == "scene.bright"
+assert _sas.action_for("24e124000000c156", "button_1", "long_press") is None
+assert asyncio.run(_sas.async_set("24e124000000c156", {})) is None and _sas.get("24e124000000c156") == {}
+# weather-station limit settings store
+_WeatherSettingsStore = importlib.import_module("milesight_lorawan.weather_settings").WeatherSettingsStore
+_wss = _WeatherSettingsStore(hass)
+asyncio.run(_wss.async_load())
+_wc2 = asyncio.run(_wss.async_set("24e124000000ws90", {"wind_limit": 20, "wind_action": "switch.siren", "auto_off": True}))
+assert _wc2["wind_limit"] == 20.0 and _wc2["wind_action"] == "switch.siren" and _wc2["auto_off"] is True
+assert _wss.get("24e124000000ws90")["wind_limit"] == 20.0
+assert asyncio.run(_wss.async_set("24e124000000ws90", {})) is None and _wss.get("24e124000000ws90") == {}
 print("rental booking store ok")
 
 # ---- mould growth risk on a temp+humidity device ----
