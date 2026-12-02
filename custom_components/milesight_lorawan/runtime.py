@@ -1932,6 +1932,37 @@ class DeviceRuntime:
         trend, forecast, p_sev = _wc.pressure_trend(delta3h)
         uv_label, uv_sev = _wc.uv_risk(uvi)
         feels = _heat_index(temp, hum) if temp is not None and hum is not None else temp
+        # per-property entity ids so the card can show a clickable trend (like the AM range): each WS90 property is
+        # a Modbus channel on the controller — resolve its entity from the applied template's channel order.
+        resolve = self._entity_id_resolver()
+        first = applied.get("first", 1)
+        tkeys = applied.get("keys")
+        if not tkeys:
+            from . import modbus_templates as _mt
+            _t = _mt.TEMPLATES.get(applied.get("template"))
+            tkeys = [r.key for r in _t.regs if r.key in _t.defaults()] if _t is not None else []
+        chan = {k: f"modbus_chn_{first + i}" for i, k in enumerate(tkeys)}
+
+        def _ent(k):
+            ck = chan.get(k)
+            return resolve(ck) if ck else None
+        light_lx = _nz(val.get("light"))
+        metrics = []
+        for key, label, icon, value, m_unit, color in (
+            ("temperature", "Temp", "mdi:thermometer", temp, "°C", "#ff7a59"),
+            ("humidity", "Humidity", "mdi:water-percent", hum, "%", "#4aa3ff"),
+            ("wind_speed", "Wind", "mdi:weather-windy", _nz(val.get("wind_speed")), "km/h", "#56d4dd"),
+            ("gust", "Gust", "mdi:weather-windy-variant", gust, "km/h", "#56d4dd"),
+            ("pressure", "Pressure", "mdi:gauge", pressure, "hPa", "#a371f7"),
+            ("uvi", "UV", "mdi:weather-sunny-alert", uvi, "UV", "#d29922"),
+            ("light", "Light", "mdi:white-balance-sunny", light_lx, "lx", "#ffca28"),
+            ("rain", "Rain", "mdi:weather-pouring", rain, "mm/h", "#4aa3ff"),
+        ):
+            eid = _ent(key)
+            if value is None and eid is None:
+                continue
+            metrics.append({"key": key, "label": label, "icon": icon, "value": value,
+                            "unit": m_unit, "color": color, "entity_id": eid})
         wx_settings = {}
         for hub in (self.hass.data.get(DOMAIN, {}).get("hubs") or {}).values():
             store = getattr(hub, "weather_settings", None)
@@ -1940,7 +1971,7 @@ class DeviceRuntime:
                 break
         return {
             "milesight_role": "weather", "device": self.entry.title, "deveui": self.deveui,
-            "wx_settings": wx_settings,
+            "wx_settings": wx_settings, "metrics": metrics,
             "area": self._area(), "model": "WS90",
             "temperature": temp, "humidity": hum, "feels_like": None if feels is None else round(feels, 1),
             "condition": _wc.condition(rain, uvi, val.get("light")),

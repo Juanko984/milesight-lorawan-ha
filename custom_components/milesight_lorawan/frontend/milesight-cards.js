@@ -5116,7 +5116,6 @@
   class WeatherCard extends Base {
     static getStubConfig() { return {}; }
     getGridOptions() { return { columns: "full", rows: "auto", min_columns: 12 }; }
-    _watch() { return this._hass ? this._find().map((s) => s.entity_id) : null; }
     _find() {
       const S = this._hass.states, out = [];
       for (const id in S) { const a = S[id].attributes; if (a && a.milesight_role === "weather") out.push(S[id]); }
@@ -5153,13 +5152,32 @@
         ${arrow}
       </svg>`);
     }
-    _tile(icon, cls, value, unit, label, labelHtml) {
-      return h("div", { class: "wtile" + (cls ? " " + cls : "") }, [
+    _tile(icon, cls, value, unit, label, labelHtml, key, selKey, clk) {
+      const on = clk && clk.onclick, sel = on && key && key === selKey;
+      return h("div", Object.assign({ class: "wtile" + (cls ? " " + cls : "") + (on ? " clk" : "") + (sel ? " sel" : "") }, clk || {}), [
         h("div", { class: "wti" }, [h("ha-icon", { icon })]),
         h("div", { class: "wtd" }, [
           h("div", { class: "wtv" }, value == null ? "—" : [String(value), unit ? h("small", {}, " " + unit) : null]),
           labelHtml || h("div", { class: "wtk" }, label)]),
       ]);
+    }
+    _watch() {
+      if (!this._hass) return null;
+      const ids = [];
+      for (const st of this._find()) { ids.push(st.entity_id); for (const m of (st.attributes.metrics || [])) if (m.entity_id) ids.push(m.entity_id); }
+      return ids;
+    }
+    _selKey(roleId, a) {
+      const metrics = (a.metrics || []).filter((m) => m.entity_id);
+      let s = (this._sel && this._sel[roleId]) || null;
+      if (!s) { try { s = localStorage.getItem("msWxMetric:" + roleId); } catch (e) { /* private */ } }
+      if (s && metrics.some((m) => m.key === s)) return s;
+      return metrics.length ? metrics[0].key : null;
+    }
+    _pick(roleId, key) {
+      this._sel = this._sel || {}; this._sel[roleId] = key;
+      try { localStorage.setItem("msWxMetric:" + roleId, key); } catch (e) { /* private */ }
+      this._render();
     }
     _block(st) {
       const a = st.attributes, temp = num(a.temperature), feels = num(a.feels_like), hum = num(a.humidity);
@@ -5171,7 +5189,15 @@
       const gustOver = s.gust_limit != null && gust != null && gust >= num(s.gust_limit);
       const tempHot = s.temp_high != null && temp != null && temp >= num(s.temp_high);
       const tempCold = s.temp_low != null && temp != null && temp <= num(s.temp_low);
+      const pressLow = s.pressure_low != null && press != null && press <= num(s.pressure_low);
+      const uvOver = s.uv_limit != null && uvi != null && uvi >= num(s.uv_limit);
+      const luxOver = s.lux_limit != null && light != null && light >= num(s.lux_limit);
       const anyWind = windOver || gustOver, editing = this._wedit === dev;
+      const roleId = st.entity_id, metrics = a.metrics || [], mByKey = {};
+      for (const m of metrics) mByKey[m.key] = m;
+      const selKey = this._selKey(roleId, a);
+      const clk = (key) => (mByKey[key] && mByKey[key].entity_id) ? { onclick: () => this._pick(roleId, key), role: "button" } : {};
+      const selCls = (key) => (key === selKey && mByKey[key] && mByKey[key].entity_id) ? " sel" : "";
       const head = h("div", { class: "whd" }, [
         h("div", { class: "wic" }, [h("ha-icon", { icon: this._condIcon(a.condition) })]),
         h("div", { class: "whl" }, [h("div", { class: "whn" }, esc(a.device || "Weather")),
@@ -5181,7 +5207,7 @@
         dev ? h("button", { class: "wgear", title: "Limits & actions", onclick: () => { this._wedit = editing ? null : dev; this._render(); } }, [h("ha-icon", { icon: "mdi:cog-outline" })]) : null,
       ].filter(Boolean));
       const hero = h("div", { class: "whero" }, [
-        h("div", {}, [
+        h("div", Object.assign({ class: "wherol" + selCls("temperature") + (mByKey.temperature && mByKey.temperature.entity_id ? " clk" : "") }, clk("temperature")), [
           h("div", { class: "wtemp" + (tempHot ? " hot" : tempCold ? " cold" : "") }, [temp == null ? "—" : String(temp.toFixed(1)), h("sup", {}, "°C")]),
           h("div", { class: "wcond" }, [esc(a.condition || ""),
             h("small", {}, (feels != null ? `feels ${feels.toFixed(1)}°` : "")
@@ -5189,40 +5215,56 @@
         ]),
         h("div", { class: "wglyph" }, [this._glyph(a.condition)]),
       ]);
-      const wind = h("div", { class: "wwind" + (anyWind ? " windy" : "") }, [this._compass(a.wind_direction, anyWind),
-        h("div", { class: "wwtx" }, [
-          h("div", { class: "wwv" + (windOver ? " over" : "") }, [wspd == null ? "—" : String(Math.round(wspd)),
-            h("small", {}, " " + unit)]),
-          h("div", { class: "wwl" }, ["from ", h("b", {}, esc(a.wind_compass || "—")), " · gust ",
-            h("b", (gustOver || (gust != null && windSev !== "ok")) ? { class: "warn" } : {},
-              gust == null ? "—" : `${Math.round(gust)} ${unit}`)])]),
-      ]);
+      const wind = h("div", Object.assign({ class: "wwind" + (anyWind ? " windy" : "") + selCls("wind_speed") + (mByKey.wind_speed && mByKey.wind_speed.entity_id ? " clk" : "") }, clk("wind_speed")),
+        [this._compass(a.wind_direction, anyWind),
+          h("div", { class: "wwtx" }, [
+            h("div", { class: "wwv" + (windOver ? " over" : "") }, [wspd == null ? "—" : String(Math.round(wspd)),
+              h("small", {}, " " + unit)]),
+            h("div", { class: "wwl" }, ["from ", h("b", {}, esc(a.wind_compass || "—")), " · gust ",
+              h("b", (gustOver || (gust != null && windSev !== "ok")) ? { class: "warn" } : {},
+                gust == null ? "—" : `${Math.round(gust)} ${unit}`)])]),
+        ]);
       const rainLbl = today != null
         ? h("div", { class: "wtk" }, rate ? ["today · ", h("b", {}, `${rate} mm/h`)] : "today · dry")
         : h("div", { class: "wtk" }, rate ? ["rate ", h("b", {}, `${rate} mm/h`)] : "dry");
-      const pressLbl = h("div", { class: "wtk" }, [h("b", a.pressure_severity === "warning" ? { class: "warn" } : {},
+      const pressLbl = h("div", { class: "wtk" }, [h("b", (pressLow || a.pressure_severity === "warning") ? { class: "warn" } : {},
         esc(a.pressure_trend || "steady")), a.forecast && a.forecast !== "—" ? " · " + esc(a.forecast) : ""]);
       const tiles = h("div", { class: "wtiles" }, [
-        this._tile("mdi:weather-pouring", "rain", today != null ? today : (rate != null ? rate : null), "mm", null, rainLbl),
-        this._tile("mdi:gauge", "", press != null ? Math.round(press) : null, "hPa", null, pressLbl),
-        this._tile("mdi:weather-sunny-alert", a.uv_severity === "warning" || a.uv_severity === "critical" ? "uvh" : "",
-          uvi != null ? Math.round(uvi) : null, "UV", a.uv_risk || "—"),
-        this._tile("mdi:white-balance-sunny", "", light != null ? +(light / 1000).toFixed(light < 10000 ? 1 : 0) : null,
-          "klx", this._lux(light)),
+        this._tile("mdi:weather-pouring", "rain", today != null ? today : (rate != null ? rate : null), "mm", null, rainLbl, "rain", selKey, clk("rain")),
+        this._tile("mdi:gauge", pressLow ? "plow" : "", press != null ? Math.round(press) : null, "hPa", null, pressLbl, "pressure", selKey, clk("pressure")),
+        this._tile("mdi:weather-sunny-alert", (uvOver || a.uv_severity === "warning" || a.uv_severity === "critical") ? "uvh" : "",
+          uvi != null ? Math.round(uvi) : null, "UV", a.uv_risk || "—", null, "uvi", selKey, clk("uvi")),
+        this._tile("mdi:white-balance-sunny", luxOver ? "luxh" : "", light != null ? +(light / 1000).toFixed(light < 10000 ? 1 : 0) : null,
+          "klx", this._lux(light), null, "light", selKey, clk("light")),
       ]);
-      return h("div", { class: "wblock" }, [head, hero, wind, tiles, editing ? this._wEditor(st) : null].filter(Boolean));
+      // clickable-property trend (like the AM range): the trendline re-points to the selected metric
+      let trend = null;
+      const selM = mByKey[selKey];
+      if (selM && selM.entity_id) {
+        this._subs = this._subs || {};
+        let el = this._subs[roleId];
+        if (!el) { el = h("milesight-trendline-card"); this._subs[roleId] = el; }
+        if (el.__cfgSig !== selM.entity_id) {
+          el.setConfig({ entity: selM.entity_id, name: selM.label, sub: "WS90", unit: selM.unit, color: selM.color });
+          el.__cfgSig = selM.entity_id;
+        }
+        if (this._hass) el.hass = this._hass;
+        trend = h("div", { class: "wtrend" }, [el]);
+      }
+      return h("div", { class: "wblock" }, [head, hero, wind, tiles, trend, editing ? this._wEditor(st) : null].filter(Boolean));
     }
     _targets() {
       const S = this._hass.states;
       return Object.keys(S).filter((id) => /^(switch|light|script|scene|input_boolean|automation|siren|fan)\./.test(id)).sort();
     }
-    _wdraft(dev, s) { this._wdrafts = this._wdrafts || {}; if (!this._wdrafts[dev]) this._wdrafts[dev] = Object.assign({}, s); return this._wdrafts[dev]; }
+    _wdraft(dev, s) { this._wdrafts = this._wdrafts || {}; if (!this._wdrafts[dev]) { const d = Object.assign({}, s); if (d.lux_limit != null) d.lux_limit = +(num(d.lux_limit) / 1000).toFixed(2); this._wdrafts[dev] = d; } return this._wdrafts[dev]; }
     _setW(dev, k, v) { const d = this._wdrafts[dev]; if (d) { if (v === "" || v == null) delete d[k]; else d[k] = v; } }
     async _saveW(dev) {
       const d = this._wdrafts[dev] || {};
       const out = {};
-      for (const k of ["wind_limit", "gust_limit", "temp_high", "temp_low", "hysteresis"]) if (d[k] !== "" && d[k] != null) out[k] = Number(d[k]);
-      for (const k of ["wind_action", "gust_action", "temp_high_action", "temp_low_action"]) if (d[k]) out[k] = d[k];
+      for (const k of ["wind_limit", "gust_limit", "temp_high", "temp_low", "pressure_low", "uv_limit", "hysteresis"]) if (d[k] !== "" && d[k] != null) out[k] = Number(d[k]);
+      if (d.lux_limit !== "" && d.lux_limit != null) out.lux_limit = Number(d.lux_limit) * 1000;   // card edits klx → store lux
+      for (const k of ["wind_action", "gust_action", "temp_high_action", "temp_low_action", "pressure_action", "uv_action", "lux_action"]) if (d[k]) out[k] = d[k];
       if (d.auto_off) out.auto_off = true;
       try { const r = await this._hass.callWS({ type: "milesight_lorawan/weather_settings/set", deveui: dev, settings: out });
         this._wmsg = (r && r.ok) ? "✓ Saved" : "Could not save"; }
@@ -5248,6 +5290,9 @@
         row("Gust over", "gust_limit", "gust_action", unit),
         row("Temp over", "temp_high", "temp_high_action", "°C"),
         row("Temp under", "temp_low", "temp_low_action", "°C"),
+        row("Pressure under", "pressure_low", "pressure_action", "hPa"),
+        row("UV over", "uv_limit", "uv_action", "UV"),
+        row("Light over", "lux_limit", "lux_action", "klx"),
         h("datalist", { id: dlId }, tgts.map((id) => h("option", { value: id }))),
         h("label", { class: "wxoff" }, [h("input", { type: "checkbox", checked: !!d.auto_off, onchange: (e) => this._setW(dev, "auto_off", e.target.checked ? true : "") }), " Turn the action back off when the reading drops below the limit"]),
         h("div", { class: "wxbtns" }, [
@@ -5298,6 +5343,17 @@
         .wgear{margin-left:4px;flex:0 0 auto;border:1px solid var(--ms-line);background:var(--ms-surface);color:var(--ms-ink2);border-radius:8px;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer} .wgear ha-icon{--mdc-icon-size:16px}
         @keyframes wxpulse{0%,100%{opacity:1}50%{opacity:.4}}
         @keyframes wxspin{to{transform:rotate(360deg)}}
+        /* pressure / UV / light limit colours */
+        .wtile.plow .wti{background:color-mix(in srgb,var(--ms-bad) 16%,transparent);color:var(--ms-bad)} .wtile.plow .wtv{color:var(--ms-bad);animation:wxpulse 1.7s ease-in-out infinite}
+        .wtile.luxh .wti{background:color-mix(in srgb,var(--ms-warn) 18%,transparent);color:var(--ms-warn)} .wtile.luxh .wtv,.wtile.uvh .wtv{color:var(--ms-warn)} .wtile.luxh .wtv{animation:wxpulse 1.7s ease-in-out infinite}
+        /* clickable property → trend (like the AM range) */
+        .wtile.clk,.wherol.clk,.wwind.clk{cursor:pointer}
+        .wherol.clk{border-radius:11px;padding:3px 7px;margin:-3px -7px}
+        .wtile.clk:hover{border-color:color-mix(in srgb,var(--ms-accent) 40%,var(--ms-line))}
+        .wherol.clk:hover,.wwind.clk:hover{background:color-mix(in srgb,var(--ms-ink) 4%,transparent)}
+        .wtile.sel{border-color:var(--ms-accent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ms-accent) 35%,transparent)}
+        .wherol.sel,.wwind.sel{background:color-mix(in srgb,var(--ms-accent) 8%,transparent);border-radius:11px}
+        .wtrend{margin-top:11px;padding-top:11px;border-top:1px solid var(--ms-line)}
         .wxeditor{margin-top:12px;border-top:1px solid var(--ms-line);padding-top:12px}
         .wxhelp{font-size:11px;color:var(--ms-ink2);margin-bottom:10px;line-height:1.4}
         .wxrow{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:9px}

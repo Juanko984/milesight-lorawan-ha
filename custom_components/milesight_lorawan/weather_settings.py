@@ -9,15 +9,20 @@ from __future__ import annotations
 
 from typing import Any
 
-# limit -> (reading key on the weather entity, direction) ; "high" fires when value >= limit, "low" when <= limit
+# limit -> (reading key on the weather entity, direction) ; "high" fires when value >= limit, "low" when <= limit.
+# light/lux is stored in lux (the card edits it in klx and converts), so it compares against the raw `light` value.
 LIMITS = {
     "wind_limit": ("wind_speed", "high"),
     "gust_limit": ("gust", "high"),
     "temp_high": ("temperature", "high"),
     "temp_low": ("temperature", "low"),
+    "pressure_low": ("pressure", "low"),
+    "uv_limit": ("uvi", "high"),
+    "lux_limit": ("light", "high"),
 }
 ACTION_OF = {"wind_limit": "wind_action", "gust_limit": "gust_action",
-             "temp_high": "temp_high_action", "temp_low": "temp_low_action"}
+             "temp_high": "temp_high_action", "temp_low": "temp_low_action",
+             "pressure_low": "pressure_action", "uv_limit": "uv_action", "lux_limit": "lux_action"}
 
 
 def _num(v: Any) -> float | None:

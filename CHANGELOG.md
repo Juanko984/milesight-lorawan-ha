@@ -2,6 +2,17 @@
 
 All notable changes to this integration. Versions follow the GitHub releases / HACS updates.
 
+## 0.201.0
+- **Weather card: pressure, UV and light limits + an interactive trend.**
+  - The ⚙ limits panel now also covers **pressure (under)**, **UV (over)** and **light / lux (over)** — each
+    colours and pulses its tile when crossed, and can turn on a siren / relay / light (with auto-off), exactly
+    like the wind/gust/temp limits. (Lux is edited in klx.)
+  - **Click any property to chart it** — tap the temperature, wind, rain, pressure, UV or light tile and the
+    embedded trendline re-points to that reading (today / 24 h / 7 d, with min/max and a hover tooltip), the same
+    way the AM air-quality card works. Each WS90 property is resolved to its own sensor so it has real history.
+- *Placement reminder:* the weather card appears on both the Building and Farm dashboards (it finds the WS90
+  wherever it is — in your case the Chicken Coop area).
+
 ## 0.200.0
 - **Weather card: limits, colours, animation and actions.** The WS90 weather card gains a ⚙ settings panel to
   set **wind, gust and temperature limits**:
