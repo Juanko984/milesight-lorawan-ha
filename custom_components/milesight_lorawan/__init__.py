@@ -170,6 +170,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, lambda _e: wctl.reconfigure())
             except Exception:  # noqa: BLE001
                 _LOGGER.warning("Could not set up weather-station limit actions", exc_info=True)
+            # Generic per-reading limits on any sensor widget (colour / animate + action; limit exposed as a number)
+            try:
+                from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+                from .device_limits import DeviceLimitStore
+                from .device_limits_ctl import DeviceLimitController
+                from .device_limits_ws import register as register_device_limits_ws
+                device_limits = DeviceLimitStore(hass)
+                await device_limits.async_load()
+                hub.device_limits = device_limits
+                if not domain_data.get("device_limits_ws"):
+                    register_device_limits_ws(hass)
+                    domain_data["device_limits_ws"] = True
+                if not domain_data.get("limits_ctl"):
+                    lctl = DeviceLimitController(hass, device_limits)
+                    domain_data["limits_ctl"] = lctl
+                    if hass.is_running:
+                        lctl.reconfigure()
+                    else:
+                        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, lambda _e: lctl.reconfigure())
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning("Could not set up device reading-limits", exc_info=True)
         except Exception:  # noqa: BLE001 - short-stay bookings are a convenience, never block the gateway
             _LOGGER.warning("Could not set up short-stay bookings", exc_info=True)
         try:

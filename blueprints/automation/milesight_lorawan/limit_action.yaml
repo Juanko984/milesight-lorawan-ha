@@ -1,0 +1,70 @@
+blueprint:
+  name: Milesight – reading over a widget limit
+  description: >
+    Run actions when a sensor crosses a limit the host set on its dashboard widget. Pick the sensor and its
+    "… limit" number entity (created when you set a limit in the card's ⚙ panel): change the limit on the widget
+    and this automation follows automatically — no need to edit it. Works for any Milesight reading (CO₂, a tank
+    level, a fridge temperature, noise, pressure …).
+  domain: automation
+  source_url: https://github.com/Juanko984/milesight-lorawan-ha/blob/main/blueprints/automation/milesight_lorawan/limit_action.yaml
+  input:
+    sensor:
+      name: Reading
+      description: The sensor to watch.
+      selector:
+        entity:
+          filter:
+            - integration: milesight_lorawan
+              domain: sensor
+    limit:
+      name: Limit (from the widget)
+      description: The "… limit" number entity for this reading — set it in the card's ⚙ panel.
+      selector:
+        entity:
+          filter:
+            - integration: milesight_lorawan
+              domain: number
+    direction:
+      name: Trigger when the reading is
+      default: above
+      selector:
+        select:
+          options:
+            - {label: "at or above the limit", value: above}
+            - {label: "at or below the limit", value: below}
+    minutes:
+      name: For at least
+      default: 0
+      selector:
+        number: {min: 0, max: 240, unit_of_measurement: min, mode: box}
+    actions:
+      name: Actions
+      description: What to do — turn on a siren / relay, notify, etc.
+      default:
+        - action: persistent_notification.create
+          data:
+            title: "Limit crossed"
+            message: "{{ device_name }}: {{ trigger.to_state.state }}"
+      selector:
+        action: {}
+mode: queued
+max: 50
+variables:
+  direction: !input direction
+  device_name: "{{ device_attr(trigger.entity_id, 'name_by_user') or device_attr(trigger.entity_id, 'name') }}"
+trigger:
+  - trigger: numeric_state
+    entity_id: !input sensor
+    above: !input limit
+    for: {minutes: !input minutes}
+    id: over
+  - trigger: numeric_state
+    entity_id: !input sensor
+    below: !input limit
+    for: {minutes: !input minutes}
+    id: under
+condition:
+  - condition: template
+    value_template: >
+      {{ (trigger.id == 'over' and direction == 'above') or (trigger.id == 'under' and direction == 'below') }}
+action: !input actions

@@ -1525,7 +1525,8 @@ assert "comfort" in models.device_tags("AM307") and models.device_tags("WS101") 
 assert "rental" in models.device_tags("GS101", {"purpose": "rental_safety"})
 assert res.wanted_dashboards({"rental"})["milesight-rental"] and not res.wanted_dashboards({"comfort"})["milesight-rental"]
 bp = cfgdir / "blueprints" / "automation" / "milesight_lorawan"
-assert len(out0["blueprints"]["written"]) == 14 and (bp / "leak.yaml").exists()
+assert len(out0["blueprints"]["written"]) == 15 and (bp / "leak.yaml").exists()
+assert (bp / "limit_action.yaml").exists()
 assert (bp / "coop_lights.yaml").exists() and (bp / "coop_heater.yaml").exists()
 assert (bp / "rental_auto_eco.yaml").exists()
 dashes = hass4.data["lovelace"].dashboards
@@ -3162,3 +3163,26 @@ assert _all["by_vertical"].get("farm") == 1346.50
 assert asyncio.run(_ops.async_delete("tasks", _t["id"])) and len(_ops.all()["tasks"]) == 0
 assert asyncio.run(_ops.async_set("expenses", None, {})) is None    # nothing to store
 print("ops store ok")
+
+# ---- device reading-limits store: round-trip + listener + one/async_set_limit ----
+_DeviceLimitStore = importlib.import_module("milesight_lorawan.device_limits").DeviceLimitStore
+_dls = _DeviceLimitStore(hass)
+asyncio.run(_dls.async_load())
+_added = []
+_dls.add_listener(lambda dev, key: _added.append((dev, key)))
+_lc = asyncio.run(_dls.async_set("24e124000000lim1", {
+    "temperature": {"limit": 8, "direction": "above", "action": "switch.cold_alarm", "auto_off": True, "unit": "°C", "label": "Temperature"},
+    "humidity": {"limit": "", "action": "switch.x"},        # no numeric limit -> dropped
+}))
+assert _lc == {"temperature": {"limit": 8.0, "direction": "above", "action": "switch.cold_alarm", "auto_off": True, "unit": "°C", "label": "Temperature"}}
+assert _added == [("24e124000000lim1", "temperature")]        # only the kept reading fired the listener
+assert _dls.get("24e124000000lim1")["temperature"]["limit"] == 8.0
+assert _dls.one("24e124000000lim1", "temperature")["action"] == "switch.cold_alarm"
+assert _dls.one("24e124000000lim1", "nope") is None
+# the number entity path: set just the limit value
+asyncio.run(_dls.async_set_limit("24e124000000lim1", "temperature", 6))
+assert _dls.one("24e124000000lim1", "temperature")["limit"] == 6.0
+asyncio.run(_dls.async_set_limit("24e124000000lim1", "temperature", None))   # clearing the last one drops the device
+assert _dls.get("24e124000000lim1") == {}
+assert asyncio.run(_dls.async_set("24e124000000lim1", {})) is None
+print("device limits store ok")

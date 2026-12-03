@@ -2,6 +2,36 @@
 
 All notable changes to this integration. Versions follow the GitHub releases / HACS updates.
 
+## 0.204.0
+- **Reading limits + actions now on every sensor widget.** The ⚙ limit panel reaches the rest of the device
+  cards: energy / CT clamps (per-phase current), rooms (VS workplace sensors), UC controllers and UC analog
+  sensors (PT100 / 4–20 mA / 0–10 V channels and pulse counters), soil moisture, crop & flock growth height,
+  EM500 readings, liquid level and machine vibration. Fifteen card types in all now take a limit and action
+  straight from the dashboard.
+- Each limit still saves to the shared store, is enforced by the background controller, and is exposed as a
+  `… limit` number entity the *"reading over a widget limit"* blueprint follows — so changing it on the widget
+  retargets the automation, no YAML. Multi-reading cards (energy phases, controller channels) get one row per
+  reading; single-reading cards (growth, level, vibration, soil moisture) get one. A crossed reading turns red.
+
+## 0.203.0
+- **Reading limits + actions on every core sensor widget.** The ⚙ limit panel that the weather card pioneered is
+  now on the environment, air-quality, gas & vape, sound/noise, tank & level and cold-chain (temperature-probe)
+  cards. For each reading you set a limit (over / under) and, optionally, an entity to switch on when it's crossed
+  (a siren, relay or light), with a shared auto-off that turns it back off when the reading clears. A crossed
+  reading pulses red on the card.
+- **The limits your automations follow come straight from the widget.** Each limit is saved to a shared store, is
+  enforced by a background controller (with hysteresis so it doesn't chatter), **and** is exposed as a `… limit`
+  number entity. A new blueprint — *"reading over a widget limit"* — references that number entity, so changing the
+  limit on the dashboard updates the automation automatically, with no YAML to edit.
+- Backend: generic `DeviceLimitStore` + `DeviceLimitController`, `device_limits/get|set` WebSocket commands, and a
+  per-reading number entity created on demand. Covered by new pure, stubbed-store and card-render tests.
+
+## 0.202.0
+- **Fix: "Air quality now" cards cut off on mobile.** The air-quality trend cards (CO₂ / PM2.5 / PM10 / TVOC /
+  humidity) were forced into two columns on phones, so the right-hand card overflowed off-screen. They now use a
+  responsive grid that drops to a single full-width column on narrow screens and fans out to several columns on
+  wider ones.
+
 ## 0.201.0
 - **Weather card: pressure, UV and light limits + an interactive trend.**
   - The ⚙ limits panel now also covers **pressure (under)**, **UV (over)** and **light / lux (over)** — each

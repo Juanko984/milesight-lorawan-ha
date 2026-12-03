@@ -24,6 +24,41 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry,
     if entry.data.get(CONF_ENTRY_TYPE) != ENTRY_TYPE_DEVICE:
         return
     setup_platform_entities(entry, async_add_entities, "number", MilesightNumber)
+    _setup_limit_numbers(hass, entry, async_add_entities)
+
+
+def _limit_store(hass):
+    from .const import DOMAIN
+    for hub in (hass.data.get(DOMAIN, {}).get("hubs") or {}).values():
+        store = getattr(hub, "device_limits", None)
+        if store is not None:
+            return store
+    return None
+
+
+def _setup_limit_numbers(hass, entry, async_add_entities) -> None:
+    """Expose each configured reading-limit as a number entity, so blueprints can reference the widget's limit.
+    Existing limits are added now; new ones (set from the card gear) are added live via a store listener."""
+    rt = entry.runtime_data
+    store = _limit_store(hass)
+    if store is None or rt is None:
+        return
+    added: set[str] = set()
+
+    def _add(key: str) -> None:
+        if key in added:
+            return
+        added.add(key)
+        async_add_entities([MilesightLimitNumber(rt, store, key)])
+
+    for key in store.get(rt.deveui):
+        _add(key)
+
+    def _on_new(deveui: str, key: str) -> None:
+        if deveui == rt.deveui:
+            _add(key)
+
+    store.add_listener(_on_new)
 
 
 def _save_option(hass: HomeAssistant, entry: ConfigEntry, option: str, value: float) -> None:
@@ -126,3 +161,56 @@ class MilesightNumber(MilesightEntity, NumberEntity):
                 await self.runtime.async_output(self.spec.key, "set", int(value))
         except Exception as err:  # noqa: BLE001
             raise HomeAssistantError(f"Could not send command to {self.runtime.entry.title}: {err}") from err
+
+
+class MilesightLimitNumber(NumberEntity):
+    """A per-reading limit the host sets on the widget, exposed as a number so blueprints can reference it.
+    Reads / writes the shared DeviceLimitStore; the limits controller re-evaluates when it changes."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_mode = NumberMode.BOX
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_native_min_value = -100000
+    _attr_native_max_value = 1000000
+    _attr_native_step = 0.1
+    _attr_icon = "mdi:arrow-collapse-vertical"
+
+    def __init__(self, runtime, store, key: str) -> None:
+        from homeassistant.helpers.device_registry import DeviceInfo
+        from .const import DOMAIN, MANUFACTURER
+        self.runtime = runtime
+        self._store = store
+        self._key = key
+        cfg = store.one(runtime.deveui, key) or {}
+        label = cfg.get("label") or key.replace("_", " ").title()
+        self._attr_unique_id = f"{runtime.deveui}_limit_{key}"
+        self._attr_name = f"{label} limit"
+        unit = cfg.get("unit")
+        if unit:
+            self._attr_native_unit_of_measurement = unit
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, runtime.deveui)}, name=runtime.entry.title,
+            manufacturer=MANUFACTURER, model=runtime.model.key, serial_number=runtime.deveui.upper())
+
+    @property
+    def native_value(self):
+        c = self._store.one(self.runtime.deveui, self._key)
+        return c.get("limit") if c else None
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self._store.async_set_limit(self.runtime.deveui, self._key, value)
+        self.async_write_ha_state()
+        from .const import DOMAIN
+        ctl = (self.hass.data.get(DOMAIN, {}) or {}).get("limits_ctl")
+        if ctl is not None:
+            try:
+                ctl.reconfigure()
+            except Exception:  # noqa: BLE001
+                pass
+
+    async def async_added_to_hass(self) -> None:
+        from homeassistant.helpers.dispatcher import async_dispatcher_connect
+        from .const import SIGNAL_UPDATE
+        self.async_on_remove(async_dispatcher_connect(
+            self.hass, SIGNAL_UPDATE.format(self.runtime.deveui), self.async_write_ha_state))

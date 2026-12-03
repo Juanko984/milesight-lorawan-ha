@@ -1727,6 +1727,20 @@ def test_weather_settings():
     assert ws.clean_weather_settings({}) is None and ws.clean_weather_settings("x") is None
 
 
+def test_device_limits():
+    dl = _load("device_limits")
+    cfg = dl.clean_device_limits({
+        "co2": {"limit": "1000", "direction": "above", "action": " switch.fan ", "auto_off": True, "hysteresis": 50, "unit": "ppm", "label": "CO₂"},
+        "level": {"limit": 20, "direction": "below"},
+        "bad": {"direction": "above"},            # no limit → dropped
+        "empty": {}})
+    assert cfg["co2"] == {"limit": 1000.0, "direction": "above", "action": "switch.fan", "auto_off": True, "hysteresis": 50.0, "unit": "ppm", "label": "CO₂"}
+    assert cfg["level"] == {"limit": 20.0, "direction": "below"}
+    assert "bad" not in cfg and "empty" not in cfg
+    assert dl.clean_one({"limit": 5}) == {"limit": 5.0, "direction": "above"}
+    assert dl.clean_one({}) is None and dl.clean_device_limits({}) is None and dl.clean_device_limits("x") is None
+
+
 def test_load_tracker():
     t0 = T("2026-10-14 00:00"); day = "2026-10-14"
     tr = usg.LoadTracker()

@@ -432,6 +432,114 @@
     return s;
   };
 
+  // ================================================================ per-reading widget limits (shared gear)
+  // A reusable ⚙ gear + editor any sensor card can drop in. For each numeric reading the card exposes, the host
+  // sets a limit (over / under), an optional action entity to turn on when it's crossed, and a shared auto-off.
+  // Saved via milesight_lorawan/device_limits/set; the backend arms the action controller AND exposes each limit
+  // as a "… limit" number entity so blueprints follow the dashboard value. `a.limit_over` (set by the controller)
+  // drives the card's red/pulse styling. Cards: add limitGearBtn() to the head, limitEditor() after the body,
+  // call limitOver(a, key) on each reading chip, and append LIMIT_CSS to _css.
+  const LIMIT_TARGET_RE = /^(switch|light|script|scene|input_boolean|automation|siren|fan|cover)\./;
+  const limitTargets = (hass) => Object.keys(hass.states).filter((id) => LIMIT_TARGET_RE.test(id)).sort();
+  const limitOver = (a, key) => (((a && a.limit_over) || []).indexOf(key) >= 0);
+  function limitDraft(card, dev, limits) {
+    card._ldrafts = card._ldrafts || {};
+    if (!card._ldrafts[dev]) {
+      const d = {};
+      for (const k in (limits || {})) d[k] = Object.assign({}, limits[k]);
+      d.__auto_off = Object.keys(limits || {}).some((k) => limits[k] && limits[k].auto_off);
+      card._ldrafts[dev] = d;
+    }
+    return card._ldrafts[dev];
+  }
+  function limitGearBtn(card, dev) {
+    if (!dev) return null;
+    const open = card._ledit === dev;
+    return h("button", { class: "lgear" + (open ? " on" : ""), title: "Limits & actions",
+      onclick: () => { card._ledit = open ? null : dev; card._render(); } }, [h("ha-icon", { icon: "mdi:cog-outline" })]);
+  }
+  async function limitSave(card, dev) {
+    const d = card._ldrafts[dev] || {}, out = {};
+    for (const key in d) {
+      if (key.slice(0, 2) === "__") continue;
+      const r = d[key]; if (!r || r.limit === "" || r.limit == null || isNaN(Number(r.limit))) continue;
+      const one = { limit: Number(r.limit), direction: r.direction === "below" ? "below" : "above" };
+      if (r.action) one.action = r.action;
+      if (d.__auto_off) one.auto_off = true;
+      if (r.unit) one.unit = r.unit;
+      if (r.label) one.label = r.label;
+      out[key] = one;
+    }
+    try {
+      const res = await card._hass.callWS({ type: "milesight_lorawan/device_limits/set", deveui: dev, limits: out });
+      card._lmsg = (res && res.ok) ? "✓ Saved" : "Could not save";
+    } catch (e) { card._lmsg = "Could not save — " + ((e && e.message) || "error"); }
+    card._ledit = null; delete (card._ldrafts || {})[dev]; card._render();
+    setTimeout(() => { card._lmsg = null; card._render(); }, 5000);
+  }
+  // readings: [{key, label, unit}]  — limits: the role's injected a.limits object (may be null)
+  function limitEditor(card, dev, readings, limits) {
+    const d = limitDraft(card, dev, limits);
+    const tgts = limitTargets(card._hass), dlId = "ltg-" + String(dev || "x").replace(/[^a-z0-9]/gi, "");
+    const setR = (key, field, val, m) => {
+      const r = d[key] || (d[key] = {});
+      if (val === "" || val == null) delete r[field]; else r[field] = val;
+      if (m) { r.unit = m.unit || r.unit; r.label = m.label || r.label; }
+    };
+    const rows = (readings || []).map((m) => {
+      const r = d[m.key] || {};
+      const inp = h("input", { class: "lfi", type: "text", placeholder: "entity to turn on", value: r.action || "",
+        oninput: (e) => setR(m.key, "action", e.target.value, m) });
+      inp.setAttribute("list", dlId);
+      return h("div", { class: "lrow" }, [
+        h("div", { class: "lf lf-n" }, [
+          h("span", {}, esc(m.label)),
+          h("select", { class: "lsel", onchange: (e) => setR(m.key, "direction", e.target.value, m) }, [
+            h("option", { value: "above", selected: r.direction !== "below" }, "over"),
+            h("option", { value: "below", selected: r.direction === "below" }, "under"),
+          ]),
+          h("input", { class: "lfi", type: "number", step: "any", placeholder: "—",
+            value: r.limit == null ? "" : String(r.limit), oninput: (e) => setR(m.key, "limit", e.target.value, m) }),
+          m.unit ? h("i", { class: "lu" }, esc(m.unit)) : null,
+        ].filter(Boolean)),
+        h("label", { class: "lf lf-a" }, [h("span", {}, "→ turn on"), inp]),
+      ]);
+    });
+    return h("div", { class: "leditor" }, [
+      h("div", { class: "lhelp" }, "Set a limit to colour the reading when it's crossed, and (optionally) turn on a siren, relay or light. Each limit also becomes a number entity your automations can follow."),
+      h("div", {}, rows),
+      h("datalist", { id: dlId }, tgts.map((id) => h("option", { value: id }))),
+      h("label", { class: "loff" }, [h("input", { type: "checkbox", checked: !!d.__auto_off,
+        onchange: (e) => { d.__auto_off = e.target.checked; } }), " Turn the action back off when the reading clears the limit"]),
+      h("div", { class: "lbtns" }, [
+        h("button", { class: "scbtnp primary", onclick: () => limitSave(card, dev) }, "Save"),
+        h("button", { class: "scbtnp", onclick: () => { card._ledit = null; delete (card._ldrafts || {})[dev]; card._render(); } }, "Cancel"),
+      ]),
+    ]);
+  }
+  const LIMIT_CSS = `
+    .lgear{margin-left:6px;flex:0 0 auto;width:28px;height:28px;border-radius:8px;border:1px solid var(--ms-line);background:transparent;color:var(--ms-ink2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+    .lgear:hover{color:var(--ms-ink);border-color:color-mix(in srgb,var(--ms-ink) 25%,transparent)}
+    .lgear.on{color:var(--ms-accent);border-color:var(--ms-accent)} .lgear ha-icon{--mdc-icon-size:16px}
+    .leditor{margin-top:12px;padding-top:12px;border-top:1px solid var(--ms-line)}
+    .lhelp{font-size:11.5px;color:var(--ms-ink2);margin-bottom:10px;line-height:1.4}
+    .lrow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;align-items:end}
+    @media (max-width:560px){.lrow{grid-template-columns:1fr}}
+    .lf{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--ms-ink2);min-width:0}
+    .lf span{font-weight:600}
+    .lf-n{display:grid;grid-template-columns:auto 1fr auto;gap:6px;align-items:center}
+    .lf-n>span{grid-column:1/-1}
+    .lfi{width:100%;box-sizing:border-box;border:1px solid var(--ms-line);border-radius:8px;padding:6px 8px;font-size:13px;background:transparent;color:var(--ms-ink)}
+    .lsel{border:1px solid var(--ms-line);border-radius:8px;padding:6px;font-size:12px;background:transparent;color:var(--ms-ink)}
+    .lu{font-style:normal;font-size:11px;color:var(--ms-ink2)}
+    .loff{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ms-ink2);margin:4px 0 10px;cursor:pointer}
+    .lbtns{display:flex;gap:8px}
+    .lmsg{font-size:12px;color:var(--ms-good);margin-top:6px}
+    .scbtnp{border:1px solid var(--ms-line);border-radius:9px;padding:7px 14px;font-size:13px;font-weight:600;background:transparent;color:var(--ms-ink);cursor:pointer}
+    .scbtnp.primary{background:var(--ms-accent);border-color:var(--ms-accent);color:#fff}
+    @keyframes mslimitpulse{0%,100%{box-shadow:inset 0 0 0 1px var(--ms-bad)}50%{box-shadow:inset 0 0 0 1px var(--ms-bad),0 0 0 3px color-mix(in srgb,var(--ms-bad) 22%,transparent)}}
+  `;
+
   // ================================================================ trendline (threshold flash + day min/max)
   // A daily trendline that flashes the whole card when the value crosses a threshold (red for a high limit, amber
   // for a low one), and shows the day's min/max with the time each happened. Thresholds are reused from the
@@ -3464,9 +3572,8 @@
       // humidity alone is not really "air quality" — only show the block when there is a pollutant
       const pollutants = found.filter((f) => f.sp.role !== "building_avg_humidity");
       this._css = `
-        .air{display:grid;grid-template-columns:repeat(${Math.max(1, found.length)},1fr);gap:14px}
-        @media (max-width:760px){.air{grid-template-columns:repeat(2,1fr)}}
-        .air > div{border:1px solid var(--ms-line);border-radius:14px;padding:4px 6px}
+        .air{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px}
+        .air > div{border:1px solid var(--ms-line);border-radius:14px;padding:4px 6px;min-width:0}
         .air milesight-trendline-card{display:block}
       `;
       if (!pollutants.length) {
@@ -5041,20 +5148,26 @@
           h("span", { class: "vdot" }, [h("i", {}), " " + ago(a.last_seen ? a.last_seen * 1000 : null)]),
           temp == null ? null : h("span", { class: "vtemp" }, [String(temp.toFixed(1)), h("small", {}, "°C")]),
         ]),
+        limitGearBtn(this, a.deveui),
       ]);
+      const over = limitOver(a, "vibration");
       const verdict = a.verdict
         ? h("div", { class: "vhero" }, [h("div", { class: "vverdict " + tone }, esc(a.verdict)),
-            h("div", { class: "vmeta" }, ["worst axis ", h("b", {}, `${a.worst_value} mm/s`),
+            h("div", { class: "vmeta" }, ["worst axis ", h("b", { class: over ? "vover" : "" }, `${a.worst_value} mm/s`),
               ` · ISO 10816 zone ${a.zone}`])])
         : h("div", { class: "vmeta", style: { marginTop: "10px" } }, "Waiting for the first reading…");
+      const editing = this._ledit === a.deveui;
       return h("div", { class: "vblock" }, [head, verdict, a.verdict ? this._zoneBar(a) : null,
         h("p", { class: "vsec" }, "Vibration velocity · mm/s"), ...this._axisRows(a),
         h("div", { class: "vtiles" }, [this._axesTile("Displacement", "µm", a.displacement),
-          this._axesTile("Frequency", "Hz", a.frequency)])]);
+          this._axesTile("Frequency", "Hz", a.frequency)]),
+        this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
+        editing ? limitEditor(this, a.deveui, [{ key: "vibration", label: "Vibration velocity", unit: "mm/s" }], a.limits || null) : null].filter(Boolean));
     }
     _render() {
       if (!this._hass) return;
-      this._css = `
+      this._css = LIMIT_CSS + `
+        .vover{color:var(--ms-bad)!important}
         .vblock{padding:2px 0}  .vblock + .vblock{margin-top:8px;padding-top:16px;border-top:1px solid var(--ms-line)}
         .vhd{display:flex;align-items:center;gap:11px}
         .vic{flex:0 0 auto;width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;
@@ -5511,27 +5624,38 @@
       }
       return { big: fill == null ? "—" : Math.round(fill), unit: "%", vol, sub };
     }
+    _reading(a) {
+      return a.milesight_role === "flood"
+        ? { key: "water_level", label: "Water level", unit: "cm" }
+        : { key: "tank_fill", label: "Fill", unit: "%" };
+    }
     _block(st, i) {
       const a = st.attributes, [tone, chip] = this._verdict(a), r = this._readings(a);
+      const rk = this._reading(a), over = limitOver(a, rk.key);
       const head = h("div", { class: "lhd" }, [
         h("div", { class: "lhn" }, [esc(a.device || "Level"), h("small", {},
           (a.model || "") + (a.area ? (a.model ? " · " : "") + esc(a.area) : ""))]),
         h("span", { class: "ldot" }, [h("i", {}), " " + ago(a.last_seen ? a.last_seen * 1000 : null)]),
+        limitGearBtn(this, a.deveui),
       ]);
       const body = h("div", { class: "lbody" }, [
         h("div", { class: "lmodel" }, [this._svg(a, i)]),
         h("div", { class: "lread" }, [
-          h("div", { class: "lpct" }, [String(r.big), h("small", {}, r.unit)]),
+          h("div", { class: "lpct" + (over ? " over" : "") }, [String(r.big), h("small", {}, r.unit)]),
           h("div", { class: "lvol" }, r.vol),
           r.sub ? h("div", { class: "lsub" }, r.sub) : null,
           h("span", { class: "lchip " + tone }, "● " + chip),
         ]),
       ]);
-      return h("div", { class: "lblock" }, [head, body]);
+      const editing = this._ledit === a.deveui;
+      return h("div", { class: "lblock" }, [head, body,
+        this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
+        editing ? limitEditor(this, a.deveui, [rk], a.limits || null) : null].filter(Boolean));
     }
     _render() {
       if (!this._hass) return;
-      this._css = `
+      this._css = LIMIT_CSS + `
+        .lpct.over{color:var(--ms-bad)}
         .lgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin-top:6px}
         .lblock{border:1px solid var(--ms-line);border-radius:12px;padding:11px 13px}
         .lhd{display:flex;align-items:center;gap:9px}
@@ -5600,10 +5724,11 @@
         h("div", { class: "sic" }, [h("ha-icon", { icon: "mdi:sprout" })]),
         h("div", { class: "shl" }, [esc(a.device || "Soil"), h("small", {}, (a.model || "THCPH-S") + (a.area ? " · " + esc(a.area) : ""))]),
         h("span", { class: "sdot" }, [h("i", {}), " " + ago(a.last_seen ? a.last_seen * 1000 : null)]),
+        limitGearBtn(this, a.deveui),
       ]);
       const hero = h("div", { class: "shero" }, [
         h("div", { class: "sprof" }, [this._profile(moist)]),
-        h("div", { class: "sbig" }, [h("div", { class: "mv" + this._cls(a, "moisture") }, [moist == null ? "—" : String(Math.round(moist)), h("small", {}, "%")]),
+        h("div", { class: "sbig" }, [h("div", { class: "mv" + this._cls(a, "moisture") + (limitOver(a, "soil") ? " over" : "") }, [moist == null ? "—" : String(Math.round(moist)), h("small", {}, "%")]),
           h("div", { class: "ml" }, "soil moisture" + (a.moisture_label ? " · " + a.moisture_label : ""))]),
         h("div", { class: "stiles" }, [this._tile(temp == null ? null : temp.toFixed(1), "°C", "soil temp", ""),
           this._tile(ec == null ? null : Math.round(ec), "µS/cm", "conductivity", this._cls(a, "ec"))]),
@@ -5623,11 +5748,15 @@
         h("div", { class: "stile", style: { flex: "1" } }, [h("div", { class: "v" + this._cls(a, "salinity") }, num(a.salinity) == null ? "—" : [String(Math.round(num(a.salinity))), h("small", {}, " mg/L")]), h("div", { class: "k" }, "salinity")]),
         h("div", { class: "stile", style: { flex: "1" } }, [h("div", { class: "v" + this._cls(a, "tds") }, num(a.tds) == null ? "—" : [String(Math.round(num(a.tds))), h("small", {}, " mg/L")]), h("div", { class: "k" }, "TDS")]),
       ]);
-      return h("div", { class: "sblock" }, [head, hero, phRow, npk, row2].filter(Boolean));
+      const editing = this._ledit === a.deveui;
+      return h("div", { class: "sblock" }, [head, hero, phRow, npk, row2,
+        this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
+        editing ? limitEditor(this, a.deveui, [{ key: "soil", label: "Soil moisture", unit: "%" }], a.limits || null) : null].filter(Boolean));
     }
     _render() {
       if (!this._hass) return;
-      this._css = `
+      this._css = LIMIT_CSS + `
+        .mv.over{color:var(--ms-bad)!important}
         .sblock{padding:2px 0} .sblock + .sblock{margin-top:8px;padding-top:16px;border-top:1px solid var(--ms-line)}
         .shd{display:flex;align-items:center;gap:9px}
         .sic{flex:0 0 auto;width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--ms-good) 16%,transparent);color:var(--ms-good)}
@@ -5693,21 +5822,26 @@
         h("div", { class: "lgic" }, [h("ha-icon", { icon: "mdi:cup-water" })]),
         h("div", { class: "lghl" }, [esc(a.device || "Liquid level"), h("small", {}, "WS101LL" + (a.area ? " · " + esc(a.area) : ""))]),
         h("span", { class: "lgdot" }, [h("i", {}), " " + ago(a.last_seen ? a.last_seen * 1000 : null)]),
+        limitGearBtn(this, a.deveui),
       ]);
       const body = h("div", { class: "lgbody" }, [
         h("div", {}, [this._shaft(pct)]),
         h("div", { class: "lgread" }, [
-          h("div", { class: "lgv" }, [lvl == null ? "—" : lvl.toLocaleString(), h("small", {}, " mm")]),
+          h("div", { class: "lgv" + (limitOver(a, "liquid_level") ? " over" : "") }, [lvl == null ? "—" : lvl.toLocaleString(), h("small", {}, " mm")]),
           h("div", { class: "lgsub" }, pct == null ? (rng ? `of ${rng} mm` : "") : [h("b", {}, `${pct}%`), rng ? ` of ${(rng / 1000).toFixed(rng % 1000 ? 2 : 1)} m` : ""]),
           h("div", { class: "lgtr" }, a.trend === "rising" ? [h("b", {}, "rising"), rate ? ` +${rate} mm/h` : ""]
             : a.trend === "falling" ? [h("b", {}, "falling"), rate ? ` ${rate} mm/h` : ""] : "steady"),
         ]),
       ]);
-      return h("div", { class: "lgblock" }, [head, body]);
+      const editing = this._ledit === a.deveui;
+      return h("div", { class: "lgblock" }, [head, body,
+        this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
+        editing ? limitEditor(this, a.deveui, [{ key: "liquid_level", label: "Level", unit: "mm" }], a.limits || null) : null].filter(Boolean));
     }
     _render() {
       if (!this._hass) return;
-      this._css = `
+      this._css = LIMIT_CSS + `
+        .lgv.over{color:var(--ms-bad)!important}
         .lggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin-top:6px}
         .lgblock{border:1px solid var(--ms-line);border-radius:12px;padding:11px 13px}
         .lgh{display:flex;align-items:center;gap:9px}
@@ -5788,9 +5922,10 @@
         h("div", { class: "ahl" }, [h("div", { class: "ahn" }, esc(a.device || "Air quality")),
           h("div", { class: "ahs" }, esc((a.model || "") + (a.area ? " · " + a.area : "")))]),
         h("span", { class: "adot" }, [h("i", {}), " " + ago(a.last_seen ? a.last_seen * 1000 : null)]),
+        limitGearBtn(this, a.deveui),
       ]);
       const chips = h("div", { class: "achips" }, metrics.map((m) => h("div", {
-        class: "achip" + (m.key === selKey ? " sel" : ""), onclick: () => this._pick(roleId, m.key),
+        class: "achip" + (m.key === selKey ? " sel" : "") + (limitOver(a, m.key) ? " over" : ""), onclick: () => this._pick(roleId, m.key),
       }, [
         m.status === "high" ? h("span", { class: "abadge hi" }, "HIGH") : m.status === "low" ? h("span", { class: "abadge lo" }, "LOW") : null,
         h("div", { class: "achl" }, [h("ha-icon", { class: "aci", icon: m.icon }), m.label]),
@@ -5816,11 +5951,15 @@
           "History for this reading isn't available yet.");
       }
       const mold = moldBadge(a);
-      return h("div", { class: "ablock" }, [head, mold ? h("div", { style: { margin: "10px 0 2px" } }, mold) : null, chips, trend]);
+      const editing = this._ledit === a.deveui;
+      const readings = metrics.map((m) => ({ key: m.key, label: m.label, unit: m.unit }));
+      return h("div", { class: "ablock" }, [head, mold ? h("div", { style: { margin: "10px 0 2px" } }, mold) : null, chips, trend,
+        this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
+        editing ? limitEditor(this, a.deveui, readings, a.limits || null) : null].filter(Boolean));
     }
     _render() {
       if (!this._hass) return;
-      this._css = `
+      this._css = LIMIT_CSS + `
         .agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px;margin-top:2px}
         .ablock{border:1px solid var(--ms-line);border-radius:14px;padding:14px 15px}
         .ahd{display:flex;align-items:center;gap:11px}
@@ -5830,6 +5969,7 @@
         .ahs{font-size:11.5px;color:var(--ms-ink2);margin-top:1px}
         .adot{font-size:11px;color:var(--ms-ink2);display:inline-flex;align-items:center;gap:5px;flex:0 0 auto}
         .adot i{width:7px;height:7px;border-radius:50%;background:var(--ms-good);display:inline-block}
+        .achip.over{border-color:var(--ms-bad)!important;animation:mslimitpulse 2.2s ease-in-out infinite}
         .achips{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin:13px 0 2px}
         .achip{border:1px solid var(--ms-line);border-radius:11px;padding:8px 10px;cursor:pointer;position:relative;transition:.12s}
         .achip:hover{border-color:color-mix(in srgb,var(--ms-ink) 25%,transparent)}
@@ -5917,6 +6057,7 @@
         h("div", { class: "uhl" }, [h("div", { class: "uhn" }, esc(a.device || "Controller")),
           h("div", { class: "uhs" }, esc((a.model || "") + (a.area ? " · " + a.area : "")))]),
         h("span", { class: "udot" }, [h("i", {}), " " + ago(a.last_seen ? a.last_seen * 1000 : null)]),
+        limitGearBtn(this, a.deveui),
       ]);
       // digital inputs (read-only) + relay outputs (tap to toggle) as a compact live strip
       const inputs = a.inputs || [], outputs = a.outputs || [];
@@ -5929,14 +6070,19 @@
         c.entity_id ? h("ha-icon", { class: "uioswitch", icon: c.on ? "mdi:toggle-switch" : "mdi:toggle-switch-off-outline" }) : null]);
       const strip = (inputs.length || outputs.length)
         ? h("div", { class: "uio" }, [...inputs.map(inPill), ...outputs.map(outPill)]) : null;
+      const editing = this._ledit === a.deveui;
+      const editorEls = editing ? [
+        this._lmsg ? h("div", { class: "lmsg" }, this._lmsg) : null,
+        limitEditor(this, a.deveui, props.map((p) => ({ key: p.key, label: p.label || p.name || p.key, unit: p.unit })), a.limits || null),
+      ].filter(Boolean) : [];
       if (!props.length) {
         return h("div", { class: "ublock" }, [head, strip,
-          h("div", { class: "umuted" }, "No analog readings or counters on this controller yet.")]);
+          h("div", { class: "umuted" }, "No analog readings or counters on this controller yet.")].concat(editorEls));
       }
       const selKey = this._selKey(roleId, props, a.primary);
       const sel = props.find((p) => p.key === selKey) || props[0];
       const chips = h("div", { class: "uchips" }, props.map((p) => h("div", {
-        class: "uchip" + (p.key === selKey ? " sel" : ""), onclick: () => this._pick(roleId, p.key),
+        class: "uchip" + (p.key === selKey ? " sel" : "") + (limitOver(a, p.key) ? " over" : ""), onclick: () => this._pick(roleId, p.key),
       }, [
         h("div", { class: "uchl" }, [h("ha-icon", { class: "uci", icon: p.icon || "mdi:sine-wave" }), esc(p.label || p.name || p.key)]),
         h("div", { class: "uchv" }, _airFmt(p.value, p.unit)),
@@ -5955,11 +6101,12 @@
       } else {
         trend = h("div", { class: "utrend umuted" }, "History for this reading isn't available yet.");
       }
-      return h("div", { class: "ublock" }, [head, strip, chips, trend]);
+      return h("div", { class: "ublock" }, [head, strip, chips, trend].concat(editorEls));
     }
     _render() {
       if (!this._hass) return;
-      this._css = `
+      this._css = LIMIT_CSS + `
+        .uchip.over{border-color:var(--ms-bad)!important;animation:mslimitpulse 2.2s ease-in-out infinite} .uchip.over .uchv{color:var(--ms-bad)}
         .ugrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px;margin-top:2px}
         .ublock{border:1px solid var(--ms-line);border-radius:14px;padding:14px 15px}
         .uhd{display:flex;align-items:center;gap:11px}
@@ -6045,10 +6192,12 @@
         a.reset_entity_id ? h("button", { class: "grst", title: "New crop / flock", onclick: () => this._reset(a) },
           [h("ha-icon", { icon: "mdi:restart" })]) : null,
         h("span", { class: "gdot" }, [h("i", {}), " " + ago(a.last_seen ? a.last_seen * 1000 : null)]),
+        limitGearBtn(this, a.deveui),
       ]);
+      const hover = limitOver(a, "growth");
       const big = h("div", { class: "gbig" }, [
         h("div", {}, [h("div", { class: "glab" }, flock ? "Flock height (daily median)" : "Canopy height"),
-          h("div", { class: "gvrow" }, [h("span", { class: "gv" }, a.height_cm == null ? "—" : String(a.height_cm)),
+          h("div", { class: "gvrow" }, [h("span", { class: "gv" + (hover ? " over" : "") }, a.height_cm == null ? "—" : String(a.height_cm)),
             h("span", { class: "gu" }, "cm")])]),
         rate == null ? null : h("span", { class: "grate" + (up ? "" : " dn") },
           [h("span", { class: "gar" }, up ? "▲" : "▼"), " " + (up ? "+" : "") + rate + " cm/day"]),
@@ -6075,11 +6224,15 @@
       const foot = [];
       if (a.rate_cm_day_life != null) foot.push(h("span", { class: "gfoot" }, [h("b", {}, (a.rate_cm_day_life >= 0 ? "+" : "") + a.rate_cm_day_life + " cm/day"), " lifetime average"]));
       if (a.to_target_days != null && a.target_cm != null) foot.push(h("span", { class: "gfoot" }, [h("span", { class: "gpill" + (flock ? " flock" : "") }, (a.target_cm) + " cm target"), " reaches it in about ", h("b", {}, a.to_target_days + " days")]));
-      return h("div", { class: "gblock" }, [head, big, trend, stats, foot.length ? h("div", { class: "gfr" }, foot) : null]);
+      const editing = this._ledit === a.deveui;
+      return h("div", { class: "gblock" }, [head, big, trend, stats, foot.length ? h("div", { class: "gfr" }, foot) : null,
+        this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
+        editing ? limitEditor(this, a.deveui, [{ key: "growth", label: flock ? "Flock height" : "Canopy height", unit: "cm" }], a.limits || null) : null].filter(Boolean));
     }
     _render() {
       if (!this._hass) return;
-      this._css = `
+      this._css = LIMIT_CSS + `
+        .gv.over{color:var(--ms-bad)}
         .ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px;margin-top:2px}
         .gblock{border:1px solid var(--ms-line);border-radius:16px;padding:15px 16px}
         .ghd{display:flex;align-items:center;gap:11px}
@@ -6188,9 +6341,10 @@
         h("div", { class: "ahl" }, [h("div", { class: "ahn" }, esc(a.device || "Environment")),
           h("div", { class: "ahs" }, esc((a.model || "") + (a.area ? " · " + a.area : "")))]),
         h("span", { class: "adot" }, [h("i", {}), " " + ago(a.last_seen ? a.last_seen * 1000 : null)]),
+        limitGearBtn(this, a.deveui),
       ]);
       const numChips = metrics.map((m) => h("div", {
-        class: "achip" + (m.key === selKey ? " sel" : ""), onclick: () => this._pick(roleId, m.key),
+        class: "achip" + (m.key === selKey ? " sel" : "") + (limitOver(a, m.key) ? " over" : ""), onclick: () => this._pick(roleId, m.key),
       }, [
         h("div", { class: "achl" }, [h("ha-icon", { class: "aci", icon: m.icon }), m.label]),
         h("div", { class: "achv" }, _airFmt(m.value, m.unit)),
@@ -6218,11 +6372,15 @@
           "No numeric property to trend.");
       }
       const mold = moldBadge(a);
-      return h("div", { class: "ablock" }, [head, mold ? h("div", { style: { margin: "10px 0 2px" } }, mold) : null, chips, trend]);
+      const editing = this._ledit === a.deveui;
+      const readings = metrics.map((m) => ({ key: m.key, label: m.label, unit: m.unit }));
+      return h("div", { class: "ablock" }, [head, mold ? h("div", { style: { margin: "10px 0 2px" } }, mold) : null, chips, trend,
+        this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
+        editing ? limitEditor(this, a.deveui, readings, a.limits || null) : null].filter(Boolean));
     }
     _render() {
       if (!this._hass) return;
-      this._css = `
+      this._css = LIMIT_CSS + `
         .agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px;margin-top:2px}
         .ablock{border:1px solid var(--ms-line);border-radius:14px;padding:14px 15px}
         .ahd{display:flex;align-items:center;gap:11px}
@@ -6232,6 +6390,8 @@
         .ahs{font-size:11.5px;color:var(--ms-ink2);margin-top:1px}
         .adot{font-size:11px;color:var(--ms-ink2);display:inline-flex;align-items:center;gap:5px;flex:0 0 auto}
         .adot i{width:7px;height:7px;border-radius:50%;background:var(--ms-good);display:inline-block}
+        .achip.over{border-color:var(--ms-bad)!important;animation:mslimitpulse 2.2s ease-in-out infinite}
+        .achip.over .achv{color:var(--ms-bad)}
         .achips{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin:13px 0 2px}
         .achip{border:1px solid var(--ms-line);border-radius:11px;padding:8px 10px;cursor:pointer;position:relative;transition:.12s}
         .achip:hover{border-color:color-mix(in srgb,var(--ms-ink) 25%,transparent)}
@@ -6318,11 +6478,12 @@
         h("div", { class: "ahl" }, [h("div", { class: "ahn" }, esc(a.device || "Energy")),
           h("div", { class: "ahs" }, esc((a.model || "") + (a.area ? " · " + a.area : "")))]),
         h("span", { class: "adot" }, [h("i", {}), " " + ago(a.last_seen ? a.last_seen * 1000 : null)]),
+        limitGearBtn(this, a.deveui),
       ]);
       // phase / current chips
       const maxA = Math.max(1, ...metrics.map((m) => Math.abs(num(m.value) || 0)));
       const chips = h("div", { class: a.three_phase ? "ephrow" : "achips" }, metrics.map((m) => h("div", {
-        class: "ephchip" + (m.key === selKey ? " sel" : ""), onclick: () => this._pick(roleId, m.key),
+        class: "ephchip" + (m.key === selKey ? " sel" : "") + (limitOver(a, m.key) ? " over" : ""), onclick: () => this._pick(roleId, m.key),
       }, [
         h("div", { class: "epl" }, m.label),
         h("div", { class: "epv" }, _airFmt(m.value, m.unit)),
@@ -6352,13 +6513,18 @@
       } else {
         trend = h("div", { class: "atrend muted", style: { fontSize: "12px", padding: "14px 2px" } }, "No current to trend yet.");
       }
-      return h("div", { class: "ablock" }, [head, chips, tiles, trend]);
+      const editing = this._ledit === a.deveui;
+      const readings = metrics.map((m) => ({ key: m.key, label: m.label, unit: m.unit }));
+      return h("div", { class: "ablock" }, [head, chips, tiles, trend,
+        this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
+        editing ? limitEditor(this, a.deveui, readings, a.limits || null) : null].filter(Boolean));
     }
     _render() {
       if (!this._hass) return;
-      this._css = `
+      this._css = LIMIT_CSS + `
         .agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px;margin-top:2px}
         .ablock{border:1px solid var(--ms-line);border-radius:14px;padding:14px 15px}
+        .ephchip.over{border-color:var(--ms-bad)!important;animation:mslimitpulse 2.2s ease-in-out infinite} .ephchip.over .epv{color:var(--ms-bad)}
         .ahd{display:flex;align-items:center;gap:11px}
         .aic{flex:0 0 auto;width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--ms-accent) 15%,transparent);color:var(--ms-accent)}
         .aic ha-icon{--mdc-icon-size:19px}
@@ -6614,8 +6780,9 @@
         h("div", { class: "ahl" }, [h("div", { class: "ahn" }, esc(a.device || "Gas")),
           h("div", { class: "ahs" }, esc((a.model || "") + (a.area ? " · " + a.area : "")))]),
         h("span", { class: "adot" }, [h("i", {}), " " + ago(a.last_seen ? a.last_seen * 1000 : null)]),
+        limitGearBtn(this, a.deveui),
       ]);
-      const numChips = metrics.map((m) => h("div", { class: "achip" + (m.key === selKey ? " sel" : ""), onclick: () => this._pick(roleId, m.key) }, [
+      const numChips = metrics.map((m) => h("div", { class: "achip" + (m.key === selKey ? " sel" : "") + (limitOver(a, m.key) ? " over" : ""), onclick: () => this._pick(roleId, m.key) }, [
         h("div", { class: "achl" }, [h("ha-icon", { class: "aci", icon: m.icon }), m.label]),
         h("div", { class: "achv" }, _airFmt(m.value, m.unit))]));
       const binChips = states.map((s) => h("div", { class: "achip bin" }, [
@@ -6633,11 +6800,15 @@
         trend = h("div", { class: "atrend" }, [el]);
       } else { trend = h("div", { class: "atrend muted", style: { fontSize: "12px", padding: "14px 2px" } }, "No reading to trend."); }
       const mold = moldBadge(a);
-      return h("div", { class: "ablock" }, [head, mold ? h("div", { style: { margin: "10px 0 2px" } }, mold) : null, chips, trend]);
+      const editing = this._ledit === a.deveui;
+      const readings = metrics.map((m) => ({ key: m.key, label: m.label, unit: m.unit }));
+      return h("div", { class: "ablock" }, [head, mold ? h("div", { style: { margin: "10px 0 2px" } }, mold) : null, chips, trend,
+        this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
+        editing ? limitEditor(this, a.deveui, readings, a.limits || null) : null].filter(Boolean));
     }
     _render() {
       if (!this._hass) return;
-      this._css = MON_CSS;
+      this._css = MON_CSS + LIMIT_CSS + ".achip.over{border-color:var(--ms-bad)!important;animation:mslimitpulse 2.2s ease-in-out infinite}.achip.over .achv{color:var(--ms-bad)}";
       const items = this._find();
       if (!items.length) { this.style.display = "none"; if (this.shadowRoot) this.shadowRoot.textContent = ""; return; }
       this.style.display = "";
@@ -6778,9 +6949,10 @@
         h("div", { class: "ahl" }, [h("div", { class: "ahn" }, esc(a.device || "Sound")),
           h("div", { class: "ahs" }, esc((a.model || "WS302") + (a.area ? " · " + a.area : "")))]),
         h("span", { class: "adot" }, [h("i", {}), " " + ago(a.last_seen ? a.last_seen * 1000 : null)]),
+        limitGearBtn(this, a.deveui),
       ]);
       const hero = h("div", { class: "sdhero" }, [
-        h("div", {}, [h("div", { class: "sdbig" + (a.alert ? " bad" : "") }, [db == null ? "—" : String(db.toFixed(1)), h("small", {}, " dBA")]),
+        h("div", {}, [h("div", { class: "sdbig" + (a.alert || limitOver(a, "sound_monitor") ? " bad" : "") }, [db == null ? "—" : String(db.toFixed(1)), h("small", {}, " dBA")]),
           h("div", { class: "sdbase" }, a.baseline == null ? "learning baseline…" : ["baseline " + a.baseline + " dB", a.manual_baseline ? " (set)" : "", a.margin != null ? " · +" + a.margin + " dB" : ""])]),
         h("div", { class: "sdst" }, [
           h("span", { class: "sds " + tone }, [h("span", { class: "d" }), a.alert ? (isNoise ? "Too loud!" : "Left running!") : a.flowing ? (isNoise ? "Loud" : "Water flowing") : "Quiet"]),
@@ -6810,11 +6982,15 @@
         : h("div", { class: "sdnote" }, isNoise
           ? ["Alerts if the noise stays up longer than ", h("b", {}, (a.minutes || 5) + " min"), " — a party or gathering. Drives the display's warning screen."]
           : ["Alerts if flow continues longer than ", h("b", {}, (a.minutes || 5) + " min"), " — likely a tap or cistern left running."]);
-      return h("div", { class: "ablock" }, [head, hero, tiles, trend, note].filter(Boolean));
+      const editing = this._ledit === a.deveui;
+      const readings = [{ key: "sound_monitor", label: "Sound level", unit: "dB" }];
+      return h("div", { class: "ablock" }, [head, hero, tiles, trend, note,
+        this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
+        editing ? limitEditor(this, a.deveui, readings, a.limits || null) : null].filter(Boolean));
     }
     _render() {
       if (!this._hass) return;
-      this._css = MON_CSS + `
+      this._css = MON_CSS + LIMIT_CSS + `
         .sdhero{display:flex;align-items:center;gap:14px;margin:13px 0 2px}
         .sdbig{font-size:32px;font-weight:720;color:var(--ms-ink);line-height:1} .sdbig small{font-size:14px;color:var(--ms-ink2);font-weight:600} .sdbig.bad{color:var(--ms-bad)}
         .sdbase{font-size:12px;color:var(--ms-ink2);margin-top:3px}
@@ -7197,6 +7373,7 @@
         h("div", { class: "ahl" }, [h("div", { class: "ahn" }, esc(a.device || "Room")),
           h("div", { class: "ahs" }, esc((a.model || "VS321") + (a.area ? " · " + a.area : "")))]),
         h("span", { class: "adot" }, [h("i", {}), " " + ago(a.last_seen ? a.last_seen * 1000 : null)]),
+        limitGearBtn(this, a.deveui),
       ]);
       const when = busy ? "occupied " + _hdur(a.occupied_s) : a.occupied === false ? "empty " + _hdur(a.empty_s) : "";
       const ochead = h("div", { class: "wkhead" }, [
@@ -7205,7 +7382,7 @@
         a.seats_total ? h("div", { class: "wkseats" }, [...Array(Math.min(12, a.seats_total)).keys()].map((i) =>
           h("span", { class: "seat" + (i < (a.seats_used || 0) ? " on" : "") })).concat([h("span", { class: "sl" }, (a.seats_used || 0) + " / " + a.seats_total)])) : null,
       ]);
-      const chips = h("div", { class: "achips" }, metrics.map((m) => h("div", { class: "achip" + (m.key === selKey ? " sel" : ""), onclick: () => this._pick(roleId, m.key) }, [
+      const chips = h("div", { class: "achips" }, metrics.map((m) => h("div", { class: "achip" + (m.key === selKey ? " sel" : "") + (limitOver(a, m.key) ? " over" : ""), onclick: () => this._pick(roleId, m.key) }, [
         h("div", { class: "achl" }, [h("ha-icon", { class: "aci", icon: m.icon }), m.label]),
         h("div", { class: "achv" }, _airFmt(m.value, m.unit))])));
       let trend;
@@ -7217,11 +7394,15 @@
         if (this._hass) el.hass = this._hass;
         trend = h("div", { class: "atrend" }, [el]);
       } else { trend = h("div", { class: "atrend muted", style: { fontSize: "12px", padding: "14px 2px" } }, "No reading to trend."); }
-      return h("div", { class: "ablock" }, [head, ochead, chips, trend]);
+      const editing = this._ledit === a.deveui;
+      const readings = metrics.map((m) => ({ key: m.key, label: m.label, unit: m.unit }));
+      return h("div", { class: "ablock" }, [head, ochead, chips, trend,
+        this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
+        editing ? limitEditor(this, a.deveui, readings, a.limits || null) : null].filter(Boolean));
     }
     _render() {
       if (!this._hass) return;
-      this._css = MON_CSS + `
+      this._css = MON_CSS + LIMIT_CSS + "\n.achip.over{border-color:var(--ms-bad)!important;animation:mslimitpulse 2.2s ease-in-out infinite}.achip.over .achv{color:var(--ms-bad)}\n" + `
         .wkhead{display:flex;align-items:center;gap:12px;margin:13px 0 2px;flex-wrap:wrap}
         .wkppl{font-size:28px;font-weight:720;color:var(--ms-ink);line-height:1} .wkppl small{font-size:13px;color:var(--ms-ink2);font-weight:600}
         .wktag{font-size:12px;font-weight:700;padding:4px 11px;border-radius:999px;display:inline-flex;align-items:center;gap:6px}
@@ -7366,13 +7547,14 @@
           h("div", { class: "ahs" }, esc((a.model || "") + (a.area ? " · " + a.area : "")))]),
         a.battery != null ? h("span", { class: "abat" }, [h("ha-icon", { icon: "mdi:battery", style: { "--mdc-icon-size": "15px" } }), " " + Math.round(a.battery) + "%"]) : null,
         h("span", { class: "adot" }, [h("i", {}), " " + ago(a.last_seen ? a.last_seen * 1000 : null)]),
+        limitGearBtn(this, a.deveui),
       ]);
       const sections = [];
       if ((a.inputs || []).length) sections.push(h("div", {}, [h("div", { class: "uclbl" }, "Inputs"), h("div", { class: "iorow" }, a.inputs.map((c) => this._input(c)))]));
       if ((a.outputs || []).length) sections.push(h("div", {}, [h("div", { class: "uclbl" }, "Outputs"), h("div", { class: "iorow" }, a.outputs.map((c) => this._output(c)))]));
       if (metrics.length) {
         sections.push(h("div", {}, [h("div", { class: "uclbl" }, "Analog & PT100"),
-          h("div", { class: "achips" }, metrics.map((m) => h("div", { class: "achip" + (m.key === selKey ? " sel" : ""), onclick: () => this._pick(roleId, m.key) }, [
+          h("div", { class: "achips" }, metrics.map((m) => h("div", { class: "achip" + (m.key === selKey ? " sel" : "") + (limitOver(a, m.key) ? " over" : ""), onclick: () => this._pick(roleId, m.key) }, [
             h("div", { class: "achl" }, [h("ha-icon", { class: "aci", icon: m.icon }), esc(m.label)]),
             h("div", { class: "achv" }, _airFmt(m.value, m.unit))])))]));
         if (sel && sel.entity_id) {
@@ -7386,11 +7568,17 @@
       const extras = (a.counters || []).map((c) => h("span", { class: "ucchip" }, [h("span", { class: "ri", style: { background: "color-mix(in srgb,var(--ms-accent) 18%,transparent)", color: "var(--ms-accent)" } }, [h("ha-icon", { icon: "mdi:counter", style: { "--mdc-icon-size": "14px" } })]), esc(c.label) + " ", h("b", {}, (c.value != null ? c.value.toLocaleString() : "—"))]))
         .concat((a.rs485 || []).map((r) => h("span", { class: "ucchip" }, [h("span", { class: "ri", style: { background: "color-mix(in srgb," + (r.color || "var(--ms-ink2)") + " 20%,transparent)", color: r.color || "var(--ms-ink2)" } }, [h("ha-icon", { icon: r.icon, style: { "--mdc-icon-size": "14px" } })]), esc(r.label)])));
       if (extras.length) sections.push(h("div", {}, [h("div", { class: "uclbl" }, "Counters & RS485"), h("div", { class: "ucstrip" }, extras)]));
+      const editing = this._ledit === a.deveui;
+      if (this._lmsg && editing) sections.push(h("div", { class: "lmsg" }, this._lmsg));
+      if (editing) {
+        const readings = metrics.map((m) => ({ key: m.key, label: m.label, unit: m.unit }));
+        sections.push(limitEditor(this, a.deveui, readings, a.limits || null));
+      }
       return h("div", { class: "ablock" }, [head].concat(sections));
     }
     _render() {
       if (!this._hass) return;
-      this._css = MON_CSS + UC_CSS;
+      this._css = MON_CSS + UC_CSS + LIMIT_CSS + "\n.achip.over{border-color:var(--ms-bad)!important;animation:mslimitpulse 2.2s ease-in-out infinite}.achip.over .achv{color:var(--ms-bad)}\n";
       const items = this._find();
       if (!items.length) { this.style.display = "none"; if (this.shadowRoot) this.shadowRoot.textContent = ""; return; }
       this.style.display = "";
@@ -7574,6 +7762,7 @@
           h("div", { class: "ahs" }, esc((a.model || "") + (a.area ? " · " + a.area : "")))]),
         a.battery != null ? h("span", { class: "abat" }, [h("ha-icon", { icon: "mdi:battery", style: { "--mdc-icon-size": "15px" } }), " " + Math.round(a.battery) + "%"]) : null,
         h("span", { class: "adot" }, [h("i", {}), " " + ago(a.last_seen ? a.last_seen * 1000 : null)]),
+        limitGearBtn(this, a.deveui),
       ]);
       const mm = h("div", { class: "emmm" }, [
         a.min_today != null ? h("span", {}, ["min ", h("b", {}, _airFmt(a.min_today, ""))]) : null,
@@ -7610,11 +7799,16 @@
         if (this._hass) el.hass = this._hass;
         trend.push(h("div", { class: "emtrend" }, [el]));
       }
-      return h("div", { class: "ablock" }, [head, hero].concat(err ? [h("div", { class: "emerr" }, [h("ha-icon", { icon: "mdi:alert", style: { "--mdc-icon-size": "15px" } }), " " + esc(a.sensor_error)])] : [], trend));
+      const editing = this._ledit === a.deveui;
+      const emReading = [{ key: "em_reading", label: a.label || "Reading", unit: a.unit || "" }];
+      const extra = [];
+      if (this._lmsg && editing) extra.push(h("div", { class: "lmsg" }, this._lmsg));
+      if (editing) extra.push(limitEditor(this, a.deveui, emReading, a.limits || null));
+      return h("div", { class: "ablock" }, [head, hero].concat(err ? [h("div", { class: "emerr" }, [h("ha-icon", { icon: "mdi:alert", style: { "--mdc-icon-size": "15px" } }), " " + esc(a.sensor_error)])] : [], trend, extra));
     }
     _render() {
       if (!this._hass) return;
-      this._css = MON_CSS + `
+      this._css = MON_CSS + LIMIT_CSS + `
         .agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:15px;margin-top:2px}
         .ablock{border:1px solid var(--ms-line);border-radius:14px;padding:15px 16px}
         .ahd{display:flex;align-items:center;gap:11px}
@@ -7729,6 +7923,7 @@
           h("div", { class: "ahs" }, esc((a.model || "") + (sub ? " · " + sub : "") + (a.area ? " · " + a.area : "")))]),
         a.battery != null ? h("span", { class: "abat" }, [h("ha-icon", { icon: "mdi:battery", style: { "--mdc-icon-size": "15px" } }), " " + Math.round(a.battery) + "%"]) : null,
         h("span", { class: "adot" }, [h("i", {}), " " + ago(a.last_seen ? a.last_seen * 1000 : null)]),
+        limitGearBtn(this, a.deveui),
       ]);
       let body = [];
       if (probes.length > 1) {                           // two probes: compact value tiles + ONE combined two-line chart
@@ -7764,11 +7959,17 @@
       for (const e of (a.extra || [])) chips.push(h("div", { class: "tpchip" + (e.active ? " warnchip" : "") }, [h("ha-icon", { icon: e.icon }), " " + e.label + " ", h("b", {}, e.active ? "Alarm" : "OK")]));
       if (chips.length) body.push(h("div", { class: "tpchips" }, chips));
       if (err) body.push(h("div", { class: "tperr" }, [h("ha-icon", { icon: "mdi:alert", style: { "--mdc-icon-size": "15px" } }), " " + esc(a.sensor_error)]));
+      const editing = this._ledit === a.deveui;
+      if (this._lmsg && editing) body.push(h("div", { class: "lmsg" }, this._lmsg));
+      if (editing) {
+        const readings = probes.map((p, i) => ({ key: p.key, label: p.label || ("Probe " + (i + 1)), unit: "°C" }));
+        body.push(limitEditor(this, a.deveui, readings, a.limits || null));
+      }
       return h("div", { class: "ablock" + (a.alarm ? " alarm" : "") }, [head].concat(body));
     }
     _render() {
       if (!this._hass) return;
-      this._css = MON_CSS + `
+      this._css = MON_CSS + LIMIT_CSS + `
         .agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:15px;margin-top:2px}
         .ablock{border:1px solid var(--ms-line);border-radius:14px;padding:15px 16px}
         .ablock.wide{grid-column:span 2} @media (max-width:720px){.ablock.wide{grid-column:span 1}}

@@ -232,6 +232,7 @@
    "sensor.mcs_humidity": { state: "61", last_changed: new Date().toISOString(), attributes: { friendly_name: "Cold room door Humidity", unit_of_measurement: "%" } },
    "sensor.mcs_battery": { state: "88", last_changed: new Date().toISOString(), attributes: { friendly_name: "Cold room door Battery", unit_of_measurement: "%" } },
    "sensor.mcs_env": { state: "4.6", attributes: { milesight_role: "env_monitor", device: "Cold room door", area: "Cold room", model: "EM300-MCS", primary: "temperature", last_seen: Date.now() / 1000 - 60,
+     deveui: "24e124aabbccdd01", limits: { temperature: { limit: 8, direction: "above", action: "switch.cold_room_alarm", auto_off: true, unit: "°C", label: "Temperature" } }, limit_over: ["temperature"],
      metrics: [
        { key: "temperature", label: "Temperature", unit: "°C", icon: "mdi:thermometer", color: "#ff8a5c", value: 4.6, entity_id: "sensor.mcs_temperature" },
        { key: "humidity", label: "Humidity", unit: "%", icon: "mdi:water-percent", color: "#4ab0c4", value: 61, entity_id: "sensor.mcs_humidity" },
@@ -595,6 +596,8 @@
      if (msg && msg.type === "milesight_lorawan/scene_actions/set") { return Promise.resolve({ ok: true, deveui: msg.deveui, actions: msg.actions || {} }); }
      if (msg && msg.type === "milesight_lorawan/weather_settings/get") { return Promise.resolve({ settings: {} }); }
      if (msg && msg.type === "milesight_lorawan/weather_settings/set") { return Promise.resolve({ ok: true, deveui: msg.deveui, settings: msg.settings || {} }); }
+     if (msg && msg.type === "milesight_lorawan/device_limits/get") { return Promise.resolve({ limits: {} }); }
+     if (msg && msg.type === "milesight_lorawan/device_limits/set") { return Promise.resolve({ ok: true, deveui: msg.deveui, limits: msg.limits || {} }); }
      if (msg && msg.type === "milesight_lorawan/ops/ocr") { return Promise.resolve({ parsed: { payee: "Engen", date: "2026-11-28", total: 1346.5, vat: 175.63, category: "fuel" } }); }
      if (msg && (msg.type === "milesight_lorawan/ops/set" || msg.type === "milesight_lorawan/ops/delete")) { return Promise.resolve({ ok: true, all: { expenses: [], bills: [], tasks: [], summary: {}, by_vertical: {}, settings: { currency: "R" } } }); }
      return Promise.resolve({});

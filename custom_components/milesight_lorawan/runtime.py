@@ -584,6 +584,13 @@ class DeviceRuntime:
             count = self.model.occupancy_fn(decoded)
             if count is not None:
                 self.occupancy.update(ts, count)
+        # fire any reading-limit actions and mark crossings before we publish (so the card gets _limit_over)
+        _lctl = self.hass.data.get(DOMAIN, {}).get("limits_ctl")
+        if _lctl is not None:
+            try:
+                _lctl.evaluate(self.deveui, publish=False)
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("limit evaluate failed for %s", self.deveui, exc_info=True)
 
         self._publish(ts)
 
@@ -3280,11 +3287,23 @@ class DeviceRuntime:
                         self.attrs[_rk]["mold"] = _mb
         for option, val in _setpoints.device_values(self).items():
             v[_setpoints.key(option)] = val
-        # every self-discovering widget shows a "last updated" time top-right: make sure each role carries last_seen
+        # every self-discovering widget shows a "last updated" time top-right: make sure each role carries last_seen.
+        # Also carry the device's reading-limits + which are currently over, so any card's limit gear can read them.
         _ls = self.meta.get("last_seen")
+        _limits = {}
+        for _hub in (self.hass.data.get(DOMAIN, {}).get("hubs") or {}).values():
+            _ls_store = getattr(_hub, "device_limits", None)
+            if _ls_store is not None:
+                _limits = _ls_store.get(self.deveui)
+                break
+        _over = self.meta.get("_limit_over") or []
         for _role in self.attrs.values():
-            if isinstance(_role, dict) and _role.get("milesight_role") and _role.get("last_seen") is None:
-                _role["last_seen"] = _ls
+            if isinstance(_role, dict) and _role.get("milesight_role"):
+                if _role.get("last_seen") is None:
+                    _role["last_seen"] = _ls
+                _role["deveui"] = self.deveui
+                _role["limits"] = _limits
+                _role["limit_over"] = _over
         self.values = v
         sig = tuple(sorted(device_alerts(self.entry.title, self.deveui, v)))
         if sig != self._alert_sig:
