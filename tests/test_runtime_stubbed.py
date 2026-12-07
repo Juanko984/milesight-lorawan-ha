@@ -3235,3 +3235,11 @@ assert _pn_rec and "Barn air" in _pn_rec[0][0], _pn_rec
 assert any(d == "notify" and s == "mobile_app_juan" for d, s, _ in _rec), _rec
 assert isinstance(_ctl._oncall_targets(), list)   # on-call resolution works (targets depend on the hub rota)
 print("device limit notifications ok")
+
+# ---- soil readings are flattened so a per-reading limit can watch any of them ----
+_vflat = {}
+runtime._soil_flatten(_vflat, {"moisture": 23.0, "temperature": 18.5, "ec": 420, "ph": 6.4,
+                               "nitrogen": 120, "phosphorus": None, "potassium": 85, "salinity": None, "tds": 300})
+assert _vflat == {"soil_moisture": 23.0, "soil_temperature": 18.5, "soil_ec": 420.0, "soil_ph": 6.4,
+                  "soil_nitrogen": 120.0, "soil_potassium": 85.0, "soil_tds": 300.0}, _vflat   # Nones dropped
+print("soil flatten ok")

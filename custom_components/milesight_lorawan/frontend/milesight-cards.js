@@ -5215,7 +5215,7 @@
             h("div", { class: "vmeta" }, ["worst axis ", h("b", { class: over ? "vover" : "" }, `${a.worst_value} mm/s`),
               ` · ISO 10816 zone ${a.zone}`])])
         : h("div", { class: "vmeta", style: { marginTop: "10px" } }, "Waiting for the first reading…");
-      const editing = this._ledit === a.deveui;
+      const editing = !!a.deveui && this._ledit === a.deveui;
       return h("div", { class: "vblock" }, [head, verdict, a.verdict ? this._zoneBar(a) : null,
         h("p", { class: "vsec" }, "Vibration velocity · mm/s"), ...this._axisRows(a),
         h("div", { class: "vtiles" }, [this._axesTile("Displacement", "µm", a.displacement),
@@ -5364,7 +5364,7 @@
       const pressLow = s.pressure_low != null && press != null && press <= num(s.pressure_low);
       const uvOver = s.uv_limit != null && uvi != null && uvi >= num(s.uv_limit);
       const luxOver = s.lux_limit != null && light != null && light >= num(s.lux_limit);
-      const anyWind = windOver || gustOver, editing = this._wedit === dev;
+      const anyWind = windOver || gustOver, editing = !!dev && this._wedit === dev;
       const roleId = st.entity_id, metrics = a.metrics || [], mByKey = {};
       for (const m of metrics) mByKey[m.key] = m;
       const selKey = this._selKey(roleId, a);
@@ -5438,6 +5438,7 @@
       if (d.lux_limit !== "" && d.lux_limit != null) out.lux_limit = Number(d.lux_limit) * 1000;   // card edits klx → store lux
       for (const k of ["wind_action", "gust_action", "temp_high_action", "temp_low_action", "pressure_action", "uv_action", "lux_action"]) if (d[k]) out[k] = d[k];
       if (d.auto_off) out.auto_off = true;
+      if (d.notify) out.notify = d.notify;
       try { const r = await this._hass.callWS({ type: "milesight_lorawan/weather_settings/set", deveui: dev, settings: out });
         this._wmsg = (r && r.ok) ? "✓ Saved" : "Could not save"; }
       catch (e) { this._wmsg = "Could not save — " + ((e && e.message) || "error"); }
@@ -5446,8 +5447,10 @@
     }
     _wEditor(st) {
       const a = st.attributes, dev = a.deveui, d = this._wdraft(dev, a.wx_settings || {});
+      ensureNotifyTargets(this);
       const tgts = this._targets(), dlId = "wxtg-" + String(dev || "x").replace(/[^a-z0-9]/gi, "");
       const unit = a.wind_unit || "km/h";
+      const close = () => { this._wedit = null; delete (this._wdrafts || {})[dev]; this._render(); };
       const row = (label, limKey, actKey, lunit) => {
         const inp = h("input", { class: "wxfi", type: "text", placeholder: "entity to turn on", value: d[actKey] || "", oninput: (e) => this._setW(dev, actKey, e.target.value) });
         inp.setAttribute("list", dlId);
@@ -5456,26 +5459,48 @@
           h("label", { class: "wxf wxf-a" }, [h("span", {}, "→ turn on"), inp]),
         ]);
       };
-      return h("div", { class: "wxeditor" }, [
-        h("div", { class: "wxhelp" }, "Set a limit to colour and animate the card when it's crossed, and (optionally) turn on a siren, relay or light. With auto-off, it turns back off when the reading clears."),
-        row("Wind over", "wind_limit", "wind_action", unit),
-        row("Gust over", "gust_limit", "gust_action", unit),
-        row("Temp over", "temp_high", "temp_high_action", "°C"),
-        row("Temp under", "temp_low", "temp_low_action", "°C"),
-        row("Pressure under", "pressure_low", "pressure_action", "hPa"),
-        row("UV over", "uv_limit", "uv_action", "UV"),
-        row("Light over", "lux_limit", "lux_action", "klx"),
-        h("datalist", { id: dlId }, tgts.map((id) => h("option", { value: id }))),
-        h("label", { class: "wxoff" }, [h("input", { type: "checkbox", checked: !!d.auto_off, onchange: (e) => this._setW(dev, "auto_off", e.target.checked ? true : "") }), " Turn the action back off when the reading drops below the limit"]),
-        h("div", { class: "wxbtns" }, [
+      // device-level notify choice (same options as the generic limit modal)
+      const nt = this._ntargets, loading = nt === null, svcList = (nt && nt.services) || [];
+      const nOpts = [h("option", { value: "", selected: !d.notify }, "No notification"),
+        h("option", { value: "persistent", selected: d.notify === "persistent" }, "Persistent notification (in Home Assistant)")];
+      if (nt && nt.oncall) nOpts.push(h("option", { value: "oncall", selected: d.notify === "oncall" }, "On-call person"));
+      svcList.forEach((s) => nOpts.push(h("option", { value: s, selected: d.notify === s }, "Notify " + s.replace(/^notify\./, ""))));
+      if (d.notify && d.notify.indexOf("notify.") === 0 && svcList.indexOf(d.notify) === -1)
+        nOpts.push(h("option", { value: d.notify, selected: true }, "Notify " + d.notify.replace(/^notify\./, "")));
+      const notifyRow = h("label", { class: "lnrow" }, [
+        h("span", {}, "Notify when a limit is crossed"),
+        h("select", { class: "lsel lselwide", onchange: (e) => this._setW(dev, "notify", e.target.value) }, nOpts),
+        loading ? h("i", { class: "lnhint" }, "loading notify targets…") : null,
+      ].filter(Boolean));
+      const panel = h("div", { class: "lmpanel", onclick: (e) => e.stopPropagation() }, [
+        h("div", { class: "lmhead" }, [h("div", { class: "lmtitle" }, "Limits, actions & alerts"),
+          h("button", { class: "lmx", title: "Close", onclick: close }, [h("ha-icon", { icon: "mdi:close" })])]),
+        h("div", { class: "lmbody" }, [
+          h("div", { class: "wxhelp" }, "Set a limit to colour and animate the card when it's crossed, and (optionally) turn on a siren, relay or light. With auto-off, it turns back off when the reading clears."),
+          row("Wind over", "wind_limit", "wind_action", unit),
+          row("Gust over", "gust_limit", "gust_action", unit),
+          row("Temp over", "temp_high", "temp_high_action", "°C"),
+          row("Temp under", "temp_low", "temp_low_action", "°C"),
+          row("Pressure under", "pressure_low", "pressure_action", "hPa"),
+          row("UV over", "uv_limit", "uv_action", "UV"),
+          row("Light over", "lux_limit", "lux_action", "klx"),
+          h("datalist", { id: dlId }, tgts.map((id) => h("option", { value: id }))),
+          notifyRow,
+          h("label", { class: "wxoff" }, [h("input", { type: "checkbox", checked: !!d.auto_off, onchange: (e) => this._setW(dev, "auto_off", e.target.checked ? true : "") }), " Turn the action back off when the reading drops below the limit"]),
+        ]),
+        h("div", { class: "lmfoot" }, [
           h("button", { class: "scbtnp primary", onclick: () => this._saveW(dev) }, "Save"),
-          h("button", { class: "scbtnp", onclick: () => { this._wedit = null; delete (this._wdrafts || {})[dev]; this._render(); } }, "Cancel"),
+          h("button", { class: "scbtnp", onclick: close }, "Cancel"),
         ]),
       ]);
+      const overlay = h("div", { class: "loverlay", tabindex: "-1", onclick: close,
+        onkeydown: (e) => { if (e.key === "Escape") close(); } }, [panel]);
+      setTimeout(() => { try { overlay.focus(); } catch (e) { /* not mounted */ } }, 0);
+      return overlay;
     }
     _render() {
       if (!this._hass) return;
-      this._css = `
+      this._css = LIMIT_CSS + `
         .wblock{padding:2px 0} .wblock + .wblock{margin-top:8px;padding-top:16px;border-top:1px solid var(--ms-line)}
         .whd{display:flex;align-items:center;gap:11px}
         .wic{flex:0 0 auto;width:40px;height:40px;border-radius:11px;display:flex;align-items:center;justify-content:center;
@@ -5706,7 +5731,7 @@
           h("span", { class: "lchip " + tone }, "● " + chip),
         ]),
       ]);
-      const editing = this._ledit === a.deveui;
+      const editing = !!a.deveui && this._ledit === a.deveui;
       return h("div", { class: "lblock" }, [head, body,
         this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
         editing ? limitEditor(this, a.deveui, [rk], a.limits || null) : null].filter(Boolean));
@@ -5787,7 +5812,7 @@
       ]);
       const hero = h("div", { class: "shero" }, [
         h("div", { class: "sprof" }, [this._profile(moist)]),
-        h("div", { class: "sbig" }, [h("div", { class: "mv" + this._cls(a, "moisture") + (limitOver(a, "soil") ? " over" : "") }, [moist == null ? "—" : String(Math.round(moist)), h("small", {}, "%")]),
+        h("div", { class: "sbig" }, [h("div", { class: "mv" + this._cls(a, "moisture") + (limitOver(a, "soil_moisture") ? " over" : "") }, [moist == null ? "—" : String(Math.round(moist)), h("small", {}, "%")]),
           h("div", { class: "ml" }, "soil moisture" + (a.moisture_label ? " · " + a.moisture_label : ""))]),
         h("div", { class: "stiles" }, [this._tile(temp == null ? null : temp.toFixed(1), "°C", "soil temp", ""),
           this._tile(ec == null ? null : Math.round(ec), "µS/cm", "conductivity", this._cls(a, "ec"))]),
@@ -5807,10 +5832,15 @@
         h("div", { class: "stile", style: { flex: "1" } }, [h("div", { class: "v" + this._cls(a, "salinity") }, num(a.salinity) == null ? "—" : [String(Math.round(num(a.salinity))), h("small", {}, " mg/L")]), h("div", { class: "k" }, "salinity")]),
         h("div", { class: "stile", style: { flex: "1" } }, [h("div", { class: "v" + this._cls(a, "tds") }, num(a.tds) == null ? "—" : [String(Math.round(num(a.tds))), h("small", {}, " mg/L")]), h("div", { class: "k" }, "TDS")]),
       ]);
-      const editing = this._ledit === a.deveui;
+      const editing = !!a.deveui && this._ledit === a.deveui;
+      const SOIL_META = { moisture: ["Soil moisture", "%"], temperature: ["Soil temp", "°C"], ec: ["Conductivity", "µS/cm"],
+        ph: ["pH", ""], nitrogen: ["Nitrogen (N)", "mg/kg"], phosphorus: ["Phosphorus (P)", "mg/kg"],
+        potassium: ["Potassium (K)", "mg/kg"], salinity: ["Salinity", "mg/L"], tds: ["TDS", "mg/L"] };
+      const readings = Object.keys(SOIL_META).filter((k) => num(a[k]) != null)
+        .map((k) => ({ key: "soil_" + k, label: SOIL_META[k][0], unit: SOIL_META[k][1] }));
       return h("div", { class: "sblock" }, [head, hero, phRow, npk, row2,
         this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
-        editing ? limitEditor(this, a.deveui, [{ key: "soil", label: "Soil moisture", unit: "%" }], a.limits || null) : null].filter(Boolean));
+        editing ? limitEditor(this, a.deveui, readings, a.limits || null) : null].filter(Boolean));
     }
     _render() {
       if (!this._hass) return;
@@ -5892,7 +5922,7 @@
             : a.trend === "falling" ? [h("b", {}, "falling"), rate ? ` ${rate} mm/h` : ""] : "steady"),
         ]),
       ]);
-      const editing = this._ledit === a.deveui;
+      const editing = !!a.deveui && this._ledit === a.deveui;
       return h("div", { class: "lgblock" }, [head, body,
         this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
         editing ? limitEditor(this, a.deveui, [{ key: "liquid_level", label: "Level", unit: "mm" }], a.limits || null) : null].filter(Boolean));
@@ -6010,7 +6040,7 @@
           "History for this reading isn't available yet.");
       }
       const mold = moldBadge(a);
-      const editing = this._ledit === a.deveui;
+      const editing = !!a.deveui && this._ledit === a.deveui;
       const readings = metrics.map((m) => ({ key: m.key, label: m.label, unit: m.unit }));
       return h("div", { class: "ablock" }, [head, mold ? h("div", { style: { margin: "10px 0 2px" } }, mold) : null, chips, trend,
         this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
@@ -6129,7 +6159,7 @@
         c.entity_id ? h("ha-icon", { class: "uioswitch", icon: c.on ? "mdi:toggle-switch" : "mdi:toggle-switch-off-outline" }) : null]);
       const strip = (inputs.length || outputs.length)
         ? h("div", { class: "uio" }, [...inputs.map(inPill), ...outputs.map(outPill)]) : null;
-      const editing = this._ledit === a.deveui;
+      const editing = !!a.deveui && this._ledit === a.deveui;
       const editorEls = editing ? [
         this._lmsg ? h("div", { class: "lmsg" }, this._lmsg) : null,
         limitEditor(this, a.deveui, props.map((p) => ({ key: p.key, label: p.label || p.name || p.key, unit: p.unit })), a.limits || null),
@@ -6283,7 +6313,7 @@
       const foot = [];
       if (a.rate_cm_day_life != null) foot.push(h("span", { class: "gfoot" }, [h("b", {}, (a.rate_cm_day_life >= 0 ? "+" : "") + a.rate_cm_day_life + " cm/day"), " lifetime average"]));
       if (a.to_target_days != null && a.target_cm != null) foot.push(h("span", { class: "gfoot" }, [h("span", { class: "gpill" + (flock ? " flock" : "") }, (a.target_cm) + " cm target"), " reaches it in about ", h("b", {}, a.to_target_days + " days")]));
-      const editing = this._ledit === a.deveui;
+      const editing = !!a.deveui && this._ledit === a.deveui;
       return h("div", { class: "gblock" }, [head, big, trend, stats, foot.length ? h("div", { class: "gfr" }, foot) : null,
         this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
         editing ? limitEditor(this, a.deveui, [{ key: "growth", label: flock ? "Flock height" : "Canopy height", unit: "cm" }], a.limits || null) : null].filter(Boolean));
@@ -6431,7 +6461,7 @@
           "No numeric property to trend.");
       }
       const mold = moldBadge(a);
-      const editing = this._ledit === a.deveui;
+      const editing = !!a.deveui && this._ledit === a.deveui;
       const readings = metrics.map((m) => ({ key: m.key, label: m.label, unit: m.unit }));
       return h("div", { class: "ablock" }, [head, mold ? h("div", { style: { margin: "10px 0 2px" } }, mold) : null, chips, trend,
         this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
@@ -6572,7 +6602,7 @@
       } else {
         trend = h("div", { class: "atrend muted", style: { fontSize: "12px", padding: "14px 2px" } }, "No current to trend yet.");
       }
-      const editing = this._ledit === a.deveui;
+      const editing = !!a.deveui && this._ledit === a.deveui;
       const readings = metrics.map((m) => ({ key: m.key, label: m.label, unit: m.unit }));
       return h("div", { class: "ablock" }, [head, chips, tiles, trend,
         this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
@@ -6859,7 +6889,7 @@
         trend = h("div", { class: "atrend" }, [el]);
       } else { trend = h("div", { class: "atrend muted", style: { fontSize: "12px", padding: "14px 2px" } }, "No reading to trend."); }
       const mold = moldBadge(a);
-      const editing = this._ledit === a.deveui;
+      const editing = !!a.deveui && this._ledit === a.deveui;
       const readings = metrics.map((m) => ({ key: m.key, label: m.label, unit: m.unit }));
       return h("div", { class: "ablock" }, [head, mold ? h("div", { style: { margin: "10px 0 2px" } }, mold) : null, chips, trend,
         this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
@@ -7041,7 +7071,7 @@
         : h("div", { class: "sdnote" }, isNoise
           ? ["Alerts if the noise stays up longer than ", h("b", {}, (a.minutes || 5) + " min"), " — a party or gathering. Drives the display's warning screen."]
           : ["Alerts if flow continues longer than ", h("b", {}, (a.minutes || 5) + " min"), " — likely a tap or cistern left running."]);
-      const editing = this._ledit === a.deveui;
+      const editing = !!a.deveui && this._ledit === a.deveui;
       const readings = [{ key: "sound_monitor", label: "Sound level", unit: "dB" }];
       return h("div", { class: "ablock" }, [head, hero, tiles, trend, note,
         this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
@@ -7453,7 +7483,7 @@
         if (this._hass) el.hass = this._hass;
         trend = h("div", { class: "atrend" }, [el]);
       } else { trend = h("div", { class: "atrend muted", style: { fontSize: "12px", padding: "14px 2px" } }, "No reading to trend."); }
-      const editing = this._ledit === a.deveui;
+      const editing = !!a.deveui && this._ledit === a.deveui;
       const readings = metrics.map((m) => ({ key: m.key, label: m.label, unit: m.unit }));
       return h("div", { class: "ablock" }, [head, ochead, chips, trend,
         this._lmsg && editing ? h("div", { class: "lmsg" }, this._lmsg) : null,
@@ -7627,7 +7657,7 @@
       const extras = (a.counters || []).map((c) => h("span", { class: "ucchip" }, [h("span", { class: "ri", style: { background: "color-mix(in srgb,var(--ms-accent) 18%,transparent)", color: "var(--ms-accent)" } }, [h("ha-icon", { icon: "mdi:counter", style: { "--mdc-icon-size": "14px" } })]), esc(c.label) + " ", h("b", {}, (c.value != null ? c.value.toLocaleString() : "—"))]))
         .concat((a.rs485 || []).map((r) => h("span", { class: "ucchip" }, [h("span", { class: "ri", style: { background: "color-mix(in srgb," + (r.color || "var(--ms-ink2)") + " 20%,transparent)", color: r.color || "var(--ms-ink2)" } }, [h("ha-icon", { icon: r.icon, style: { "--mdc-icon-size": "14px" } })]), esc(r.label)])));
       if (extras.length) sections.push(h("div", {}, [h("div", { class: "uclbl" }, "Counters & RS485"), h("div", { class: "ucstrip" }, extras)]));
-      const editing = this._ledit === a.deveui;
+      const editing = !!a.deveui && this._ledit === a.deveui;
       if (this._lmsg && editing) sections.push(h("div", { class: "lmsg" }, this._lmsg));
       if (editing) {
         const readings = metrics.map((m) => ({ key: m.key, label: m.label, unit: m.unit }));
@@ -7858,7 +7888,7 @@
         if (this._hass) el.hass = this._hass;
         trend.push(h("div", { class: "emtrend" }, [el]));
       }
-      const editing = this._ledit === a.deveui;
+      const editing = !!a.deveui && this._ledit === a.deveui;
       const emReading = [{ key: "em_reading", label: a.label || "Reading", unit: a.unit || "" }];
       const extra = [];
       if (this._lmsg && editing) extra.push(h("div", { class: "lmsg" }, this._lmsg));
@@ -8018,7 +8048,7 @@
       for (const e of (a.extra || [])) chips.push(h("div", { class: "tpchip" + (e.active ? " warnchip" : "") }, [h("ha-icon", { icon: e.icon }), " " + e.label + " ", h("b", {}, e.active ? "Alarm" : "OK")]));
       if (chips.length) body.push(h("div", { class: "tpchips" }, chips));
       if (err) body.push(h("div", { class: "tperr" }, [h("ha-icon", { icon: "mdi:alert", style: { "--mdc-icon-size": "15px" } }), " " + esc(a.sensor_error)]));
-      const editing = this._ledit === a.deveui;
+      const editing = !!a.deveui && this._ledit === a.deveui;
       if (this._lmsg && editing) body.push(h("div", { class: "lmsg" }, this._lmsg));
       if (editing) {
         const readings = probes.map((p, i) => ({ key: p.key, label: p.label || ("Probe " + (i + 1)), unit: "°C" }));
@@ -8120,6 +8150,7 @@
       const evKeys = (a.event_keys && a.event_keys.length) ? a.event_keys : ["short_press"];
       const draft = this._adraft(dev, a);
       const tgts = this._targets(), dlId = "sctg-" + String(dev || "x").replace(/[^a-z0-9]/gi, "");
+      const close = () => { this._editDev = null; delete (this._adrafts || {})[dev]; this._render(); };
       const rows = buttons.map((b) => h("div", { class: "scerow" }, [
         h("div", { class: "scelbl" }, esc(b.label)),
         h("div", { class: "scefields" }, evKeys.map((ev) => {
@@ -8129,18 +8160,26 @@
           return h("label", { class: "scef" }, [h("span", {}, this._evLabel(ev)), inp]);
         })),
       ]));
-      return h("div", { class: "sceditor" }, [
-        h("div", { class: "scehelp" }, "Pick a scene, script, switch or light to turn on for each press. The panel's labels are set on the device in Milesight ToolBox (they can't be changed over the air)."),
-        ...rows,
-        h("datalist", { id: dlId }, tgts.map((id) => h("option", { value: id }))),
-        h("div", { class: "scebtns" }, [
+      const panel = h("div", { class: "lmpanel", onclick: (e) => e.stopPropagation() }, [
+        h("div", { class: "lmhead" }, [h("div", { class: "lmtitle" }, "Button actions"),
+          h("button", { class: "lmx", title: "Close", onclick: close }, [h("ha-icon", { icon: "mdi:close" })])]),
+        h("div", { class: "lmbody" }, [
+          h("div", { class: "scehelp" }, "Pick a scene, script, switch or light to turn on for each press. The panel's labels are set on the device in Milesight ToolBox (they can't be changed over the air)."),
+          ...rows,
+          h("datalist", { id: dlId }, tgts.map((id) => h("option", { value: id }))),
+        ]),
+        h("div", { class: "lmfoot" }, [
           h("button", { class: "scbtnp primary", onclick: () => this._saveActions(dev) }, "Save actions"),
-          h("button", { class: "scbtnp", onclick: () => { this._editDev = null; delete (this._adrafts || {})[dev]; this._render(); } }, "Cancel"),
+          h("button", { class: "scbtnp", onclick: close }, "Cancel"),
         ]),
       ]);
+      const overlay = h("div", { class: "loverlay", tabindex: "-1", onclick: close,
+        onkeydown: (e) => { if (e.key === "Escape") close(); } }, [panel]);
+      setTimeout(() => { try { overlay.focus(); } catch (e) { /* not mounted */ } }, 0);
+      return overlay;
     }
     _block(st) {
-      const a = st.attributes, buttons = a.buttons || [], dev = a.deveui, editing = this._editDev === dev;
+      const a = st.attributes, buttons = a.buttons || [], dev = a.deveui, editing = !!dev && this._editDev === dev;
       const head = h("div", { class: "ahd" }, [
         h("div", { class: "aic" }, [h("ha-icon", { icon: "mdi:gesture-tap-button" })]),
         h("div", { class: "ahl" }, [h("div", { class: "ahn" }, esc(a.device || "Scene panel")),
@@ -8155,7 +8194,7 @@
     }
     _render() {
       if (!this._hass) return;
-      this._css = MON_CSS + `
+      this._css = MON_CSS + LIMIT_CSS + `
         .agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:15px;margin-top:2px}
         .ablock{border:1px solid var(--ms-line);border-radius:14px;padding:15px 16px}
         .ahd{display:flex;align-items:center;gap:11px}

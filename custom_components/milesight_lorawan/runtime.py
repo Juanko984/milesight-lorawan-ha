@@ -163,6 +163,18 @@ def _nz(v: Any) -> float | None:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
+# soil readings an RS485 / native probe can report; flattened into `values` as soil_<key> so a per-reading limit
+# (set in the card's ⚙ panel) can watch any of them — not just moisture, which is the card's headline state.
+SOIL_READING_KEYS = ("moisture", "temperature", "ec", "ph", "nitrogen", "phosphorus", "potassium", "salinity", "tds")
+
+
+def _soil_flatten(v: dict, soil: dict) -> None:
+    for k in SOIL_READING_KEYS:
+        n = _nz(soil.get(k))
+        if n is not None:
+            v[f"soil_{k}"] = n
+
+
 def _dur(seconds: float | None) -> str | None:
     """A compact, human duration: '45 s', '20 min', '1 h 30 min', '2 h'."""
     if not seconds or seconds <= 0:
@@ -2987,6 +2999,7 @@ class DeviceRuntime:
         if soil is not None:
             v["soil"] = soil["moisture"]               # state = moisture; attrs carry the full readings + status
             self.attrs["soil"] = soil
+            _soil_flatten(v, soil)                     # expose each reading so a per-reading limit can watch it
             _st = soil.get("status", {})               # alert only on the agronomic headliners (not every N/P/K reading)
             _sb = [{"key": k, "kind": _st.get(k), "value": soil.get(k)}
                    for k in ("moisture", "ph", "ec", "salinity") if _st.get(k) in ("high", "low")]
@@ -3086,6 +3099,7 @@ class DeviceRuntime:
         if em_soil is not None:
             v["soil"] = em_soil["moisture"]
             self.attrs["soil"] = em_soil
+            _soil_flatten(v, em_soil)               # expose each reading so a per-reading limit can watch it
         growth = self._growth(v, ts)                # overhead distance sensor over a crop / flock → the Growth card
         if growth is not None:
             v["growth"] = growth["height_cm"]

@@ -47,6 +47,9 @@ def clean_weather_settings(raw: Any) -> dict | None:
             out[a] = t.strip()[:255]
     if not any(k in out for k in LIMITS):            # no limits set → nothing to store (actions alone do nothing)
         return None
+    notify = raw.get("notify")
+    if isinstance(notify, str) and notify.strip():
+        out["notify"] = notify.strip()[:255]         # "persistent", "oncall", or a "notify.<service>" target
     if raw.get("auto_off"):
         out["auto_off"] = True
     hy = _num(raw.get("hysteresis"))

@@ -2,6 +2,17 @@
 
 All notable changes to this integration. Versions follow the GitHub releases / HACS updates.
 
+## 0.207.0
+- **The pop-up dialog + notify now cover every widget.** The weather card and the WS button-panel ("button
+  actions") editor open in the same centred modal as the sensor widgets, and the weather card gained the same
+  notify choice (persistent / on-call / any notify.<service>), fired by its controller on a crossing.
+- **Soil & RS485 probes: a limit per reading.** The soil card's ⚙ panel now lists every reading the probe
+  reports — moisture, temperature, conductivity, pH, N · P · K, salinity and TDS — each with its own limit, action
+  and alert, instead of moisture alone. Each reading is published so its limit (and the `… limit` number entity)
+  can watch it. (UC controllers / RS485 sensors already exposed all their channels.)
+- **Fix:** a widget whose role had not yet reported a DevEUI could render its settings dialog open on load; the
+  dialog now only appears when you open it.
+
 ## 0.206.0
 - **The limit panel is now a pop-up dialog.** The ⚙ settings on every widget open in a centred modal ("Limits,
   actions & alerts") instead of pushing the card open — click the backdrop, Cancel, the × or press Esc to close.
