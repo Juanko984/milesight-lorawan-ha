@@ -3297,6 +3297,11 @@ class DeviceRuntime:
                 _limits = _ls_store.get(self.deveui)
                 break
         _over = self.meta.get("_limit_over") or []
+        try:
+            from .models import device_tags as _device_tags
+            _tags = sorted(_device_tags(self.model.key, dict(self.entry.options)))
+        except Exception:  # noqa: BLE001
+            _tags = []
         for _role in self.attrs.values():
             if isinstance(_role, dict) and _role.get("milesight_role"):
                 if _role.get("last_seen") is None:
@@ -3304,6 +3309,7 @@ class DeviceRuntime:
                 _role["deveui"] = self.deveui
                 _role["limits"] = _limits
                 _role["limit_over"] = _over
+                _role["tags"] = _tags                     # dashboard memberships, so a card can scope by `tag:`
         self.values = v
         sig = tuple(sorted(device_alerts(self.entry.title, self.deveui, v)))
         if sig != self._alert_sig:

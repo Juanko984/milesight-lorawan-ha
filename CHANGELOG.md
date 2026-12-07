@@ -2,6 +2,19 @@
 
 All notable changes to this integration. Versions follow the GitHub releases / HACS updates.
 
+## 0.205.0
+- **Fix: a device shows on the Washrooms dashboard only when it's allocated there.** A noise / vape / supplies /
+  occupancy sensor was treated as a washroom device purely by model, so a WS302 fitted to a rental unit still
+  appeared under the washroom noise card. Now a washroom-capable model that's been given a rental purpose is a
+  rental device and drops off Washrooms (a device with the Toilet / washroom purpose still opts in, as before).
+- **Washrooms cards are now scoped to washroom devices.** The supplies, odour & vape and sound cards previously
+  listed every such device on the site regardless of where it was fitted; they now show only washroom-allocated
+  ones. Cards can scope by dashboard membership with a new `tag:` option (e.g. `tag: washroom`), and each device's
+  memberships ride along on its role so the scope works even for devices set up by area alone.
+- **Washrooms dashboard gains an Occupancy section** (spaces + per-device occupancy), scoped to washroom sensors —
+  so a VS330 or a WS203 fitted to a toilet shows its occupancy there, not only in the per-room summary. (Occupancy
+  sensors already appear on the building Spaces/Occupancy cards once they report.)
+
 ## 0.204.0
 - **Reading limits + actions now on every sensor widget.** The ⚙ limit panel reaches the rest of the device
   cards: energy / CT clamps (per-phase current), rooms (VS workplace sensors), UC controllers and UC analog

@@ -157,10 +157,17 @@
   }
   // a card can scope by area and/or purpose. A device belongs when it is in the given area OR has one of the given
   // purposes (union) — so the coop page can list devices set up either way. With neither set, everything matches.
+  // a device's dashboard memberships (from models.device_tags), injected on every role; used by the `tag:` scope
+  function tagEq(have, want) {
+    const list = purposeList(want);
+    if (!list.length) return true;
+    const own = Array.isArray(have) ? have.map((t) => String(t).trim().toLowerCase()) : [];
+    return list.some((w) => own.indexOf(w) !== -1);
+  }
   function scopeMatch(cfg, a) {
-    const hasA = !!cfg.area, hasP = !!cfg.purpose;
-    if (!hasA && !hasP) return true;
-    return (hasA && areaEq(a.area, cfg.area)) || (hasP && purposeEq(a.purpose, cfg.purpose));
+    const hasA = !!cfg.area, hasP = !!cfg.purpose, hasT = !!cfg.tag;
+    if (!hasA && !hasP && !hasT) return true;
+    return (hasA && areaEq(a.area, cfg.area)) || (hasP && purposeEq(a.purpose, cfg.purpose)) || (hasT && tagEq(a.tags, cfg.tag));
   }
   // like scopeMatch, but a device also counts as in scope when it shares an area with another device whose purpose
   // matches the filter — so a thermostat in the rental's area shows even if its own purpose isn't in the scope list
@@ -8480,7 +8487,7 @@
     getGridOptions() { return { columns: "full", rows: "auto", min_columns: 12 }; }
     _find() {
       const S = this._hass.states, out = [];
-      for (const id in S) { const st = S[id], a = st.attributes; if (a && a.milesight_role === "supplies") { if (!st.entity_id) st.entity_id = id; out.push(st); } }
+      for (const id in S) { const st = S[id], a = st.attributes; if (a && a.milesight_role === "supplies" && scopeMatch(this._cfg || {}, a)) { if (!st.entity_id) st.entity_id = id; out.push(st); } }
       return out.sort((x, y) => String(x.attributes.device).localeCompare(String(y.attributes.device)));
     }
     _watch() { return this._hass ? this._find().map((s) => s.entity_id) : null; }

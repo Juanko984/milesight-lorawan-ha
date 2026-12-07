@@ -2002,14 +2002,17 @@ def device_tags(model_key: str, options: dict | None = None) -> frozenset[str]:
         tags.add("retail")
     if {"temperature", "humidity"} <= keys or "co2" in keys:
         tags.add("comfort")
-    if model_key in ("GS301", "GS601", "WS201", "VS330", "WS302"):   # odour / vape / supplies / bathroom occupancy / sound
+    from .purposes import COOP_PURPOSES, RENTAL_PURPOSES
+    purposes = [options.get("purpose")] + [options.get(f"purpose_{n}") for n in (1, 2, 3)]
+    # A washroom-capable model (odour / vape / supplies / bathroom occupancy / sound) is a washroom device by default
+    # — but only until it's explicitly allocated elsewhere. Give it a rental purpose and it's a rental device, not a
+    # washroom one, so it drops off the Washrooms dashboard (the `toilet` purpose below still opts a device back in).
+    if model_key in ("GS301", "GS601", "WS201", "VS330", "WS302") and not any(k in RENTAL_PURPOSES for k in purposes):
         tags.add("washroom")
     if "load" in model.features and options.get("pump_enabled"):
         tags.add("pump")
     if model_key.startswith(("UC51", "UC52")) or ("at101" in model.features and options.get("pivot_centre")):
         tags.add("irrigation")
-    from .purposes import COOP_PURPOSES, RENTAL_PURPOSES
-    purposes = [options.get("purpose")] + [options.get(f"purpose_{n}") for n in (1, 2, 3)]
     for key in purposes:
         p = _PURPOSES.get(key or "")
         if p is not None and p.group:

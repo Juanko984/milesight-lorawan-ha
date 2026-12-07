@@ -37,15 +37,25 @@ views:
         icon: mdi:human-male-female
         cards:
         - type: custom:milesight-washroom-card
+      - heading: Occupancy
+        icon: mdi:account-group
+        cards:
+        - type: custom:milesight-spaces-card
+          tag: washroom
+        - type: custom:milesight-occupancy-card
+          tag: washroom
       - heading: Supplies
         icon: mdi:paper-roll
         cards:
         - type: custom:milesight-supplies-card
+          tag: washroom
       - heading: Odour & vape
         icon: mdi:scent
         cards:
         - type: custom:milesight-gas-card
+          tag: washroom
       - heading: Sound & water flow
         icon: mdi:volume-high
         cards:
         - type: custom:milesight-sound-card
+          tag: washroom

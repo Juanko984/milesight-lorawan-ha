@@ -3186,3 +3186,24 @@ asyncio.run(_dls.async_set_limit("24e124000000lim1", "temperature", None))   # c
 assert _dls.get("24e124000000lim1") == {}
 assert asyncio.run(_dls.async_set("24e124000000lim1", {})) is None
 print("device limits store ok")
+
+# ---- washroom vs rental allocation: dashboard tags + role `tags` injection ----
+_dt = importlib.import_module("milesight_lorawan.models").device_tags
+# a WS302 with no purpose is a washroom device by model
+assert "washroom" in _dt("WS302", {})
+# a WS302 allocated to the rental (rental_noise) is a rental device, NOT a washroom one
+_t302 = _dt("WS302", {"purpose": "rental_noise"})
+assert "rental" in _t302 and "washroom" not in _t302, _t302
+# GS601 (vape) stays washroom by model when unpurposed; a rental purpose moves it off washrooms
+assert "washroom" in _dt("GS601", {})
+assert "washroom" not in _dt("GS601", {"purpose": "rental_safety"})
+# a WS203 fitted to a toilet is a washroom + occupancy device, and its space role carries the tags for `tag:` scoping
+_e203t = types.SimpleNamespace(data={"entry_type":"device","deveui":"24e124000000w203","model":"WS203","area":"Toilets"},
+                               options={"purpose":"toilet"}, title="WS203")
+_rt203t = runtime.DeviceRuntime(hass, _e203t)
+asyncio.run(_rt203t.async_load()); entries.known.add("24e124000000w203"); _rt203t.async_start()
+send("24e124000000w203", bytes.fromhex("05000101750a03670901046832"))   # occupancy + battery + temp/humidity
+_sp = _rt203t.attrs.get("space")
+assert _sp and _sp["occupied"] is True, _sp
+assert "washroom" in (_sp.get("tags") or []), _sp.get("tags")   # role carries dashboard tags → tag: washroom matches
+print("washroom/rental allocation tags ok")
