@@ -2,6 +2,14 @@
 
 All notable changes to this integration. Versions follow the GitHub releases / HACS updates.
 
+## 0.206.0
+- **The limit panel is now a pop-up dialog.** The ⚙ settings on every widget open in a centred modal ("Limits,
+  actions & alerts") instead of pushing the card open — click the backdrop, Cancel, the × or press Esc to close.
+- **Notify when a limit is crossed.** Alongside the turn-on action, each widget can now send an alert when a
+  reading crosses: a **persistent notification** in Home Assistant, the **on-call person** (resolved live from the
+  gateway's alert rota / primary target), or any specific **notify.<service>** (a phone app, e-mail, etc.). The
+  controller fires it once on the crossing, with a message naming the device, reading and limit.
+
 ## 0.205.0
 - **Fix: a device shows on the Washrooms dashboard only when it's allocated there.** A noise / vape / supplies /
   occupancy sensor was treated as a washroom device purely by model, so a WS302 fitted to a rental unit still

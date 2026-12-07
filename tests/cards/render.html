@@ -598,6 +598,7 @@
      if (msg && msg.type === "milesight_lorawan/weather_settings/set") { return Promise.resolve({ ok: true, deveui: msg.deveui, settings: msg.settings || {} }); }
      if (msg && msg.type === "milesight_lorawan/device_limits/get") { return Promise.resolve({ limits: {} }); }
      if (msg && msg.type === "milesight_lorawan/device_limits/set") { return Promise.resolve({ ok: true, deveui: msg.deveui, limits: msg.limits || {} }); }
+     if (msg && msg.type === "milesight_lorawan/device_limits/notify_targets") { return Promise.resolve({ services: ["notify.mobile_app_juan", "notify.mobile_app_sam", "notify.smtp_haccp"], oncall: true }); }
      if (msg && msg.type === "milesight_lorawan/ops/ocr") { return Promise.resolve({ parsed: { payee: "Engen", date: "2026-11-28", total: 1346.5, vat: 175.63, category: "fuel" } }); }
      if (msg && (msg.type === "milesight_lorawan/ops/set" || msg.type === "milesight_lorawan/ops/delete")) { return Promise.resolve({ ok: true, all: { expenses: [], bills: [], tasks: [], summary: {}, by_vertical: {}, settings: { currency: "R" } } }); }
      return Promise.resolve({});

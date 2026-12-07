@@ -3207,3 +3207,31 @@ _sp = _rt203t.attrs.get("space")
 assert _sp and _sp["occupied"] is True, _sp
 assert "washroom" in (_sp.get("tags") or []), _sp.get("tags")   # role carries dashboard tags → tag: washroom matches
 print("washroom/rental allocation tags ok")
+
+# ---- device-limit notifications fire on the crossing (persistent + notify.<service>) ----
+_dlctl_mod = importlib.import_module("milesight_lorawan.device_limits_ctl")
+import homeassistant.components.persistent_notification as _pn
+_nstore = importlib.import_module("milesight_lorawan.device_limits").DeviceLimitStore(hass)
+asyncio.run(_nstore.async_load())
+asyncio.run(_nstore.async_set("24e124000000ntfy", {
+    "co2": {"limit": 1000, "direction": "above", "notify": "persistent", "unit": "ppm", "label": "CO2"},
+    "nh3": {"limit": 5, "direction": "above", "notify": "notify.mobile_app_juan", "unit": "ppm", "label": "NH3"},
+}))
+_ctl = _dlctl_mod.DeviceLimitController(hass, _nstore)
+_frt = types.SimpleNamespace(deveui="24e124000000ntfy", values={"co2": 1200, "nh3": 7}, meta={},
+                             entry=types.SimpleNamespace(title="Barn air"), _publish=lambda ts: None)
+_ctl._runtime = lambda deveui: _frt
+_rec, _pn_rec = [], []
+async def _rec_call(domain, service, data, **kw): _rec.append((domain, service, data)); return None
+_old_svc, _old_task = hass.services.async_call, getattr(hass, "async_create_task", None)
+_old_pn = _pn.async_create
+hass.services.async_call = _rec_call
+hass.async_create_task = lambda coro: asyncio.run(coro) if asyncio.iscoroutine(coro) else None
+_pn.async_create = lambda h, m, title=None, notification_id=None: _pn_rec.append((title, m))
+_ctl.evaluate("24e124000000ntfy", publish=False)
+hass.services.async_call, _pn.async_create = _old_svc, _old_pn
+if _old_task is not None: hass.async_create_task = _old_task
+assert _pn_rec and "Barn air" in _pn_rec[0][0], _pn_rec
+assert any(d == "notify" and s == "mobile_app_juan" for d, s, _ in _rec), _rec
+assert isinstance(_ctl._oncall_targets(), list)   # on-call resolution works (targets depend on the hub rota)
+print("device limit notifications ok")

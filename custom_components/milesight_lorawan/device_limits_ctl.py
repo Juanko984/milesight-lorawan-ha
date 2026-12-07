@@ -64,6 +64,49 @@ class DeviceLimitController:
         self.hass.async_create_task(self.hass.services.async_call(
             "homeassistant", service, {"entity_id": target}))
 
+    def _oncall_targets(self) -> list[str]:
+        """The notify targets of whoever is on call right now, from the gateway's alert rota (or its primary)."""
+        from datetime import datetime
+        now = datetime.now().astimezone()
+        for hub in (self.hass.data.get(DOMAIN, {}).get("hubs") or {}).values():
+            mgr = getattr(hub, "alerts", None)
+            cfg = getattr(mgr, "cfg", None)
+            if cfg is not None and getattr(cfg, "enabled", False):
+                try:
+                    return list(cfg.first_line(now))
+                except Exception:  # noqa: BLE001
+                    pass
+        return []
+
+    def _notify(self, rt, key: str, c: dict, val: float, limit: float) -> None:
+        """Send the configured notification when a reading crosses: a persistent notice, the on-call person, or a
+        chosen notify.<service>. Fires only on the crossing (not every uplink), alongside any turn-on action."""
+        target = c.get("notify")
+        if not target:
+            return
+        device = getattr(getattr(rt, "entry", None), "title", None) or getattr(rt, "deveui", "device")
+        label = c.get("label") or key
+        unit = c.get("unit") or ""
+        word = "under" if c.get("direction") == "below" else "over"
+        vtxt = (f"{val:.1f}".rstrip("0").rstrip(".")) if isinstance(val, float) else str(val)
+        ltxt = (f"{limit:.1f}".rstrip("0").rstrip(".")) if isinstance(limit, float) else str(limit)
+        message = f"{device}: {label} {vtxt}{unit} is {word} the {ltxt}{unit} limit."
+        title = f"Milesight · {device}"
+        if target == "persistent":
+            from homeassistant.components import persistent_notification
+            persistent_notification.async_create(self.hass, message, title=title,
+                                                 notification_id=f"{DOMAIN}_limit_{rt.deveui}_{key}")
+            return
+        targets = self._oncall_targets() if target == "oncall" else [target]
+        for tgt in targets:
+            svc = tgt.split(".", 1)[1] if tgt.startswith("notify.") else tgt
+            self.hass.async_create_task(self.hass.services.async_call(
+                "notify", svc, {"title": title, "message": message}))
+        if target == "oncall" and not targets:          # nobody on call → fall back to a persistent notice
+            from homeassistant.components import persistent_notification
+            persistent_notification.async_create(self.hass, message + " (no one is on call)", title=title,
+                                                 notification_id=f"{DOMAIN}_limit_{rt.deveui}_{key}")
+
     def evaluate(self, deveui: str, publish: bool = True) -> None:
         """Re-check every limit on one device against the runtime's current values. Called from the device's own
         uplink handler (publish=False — the uplink publishes anyway) and from the timer / config change (publish=True)."""
@@ -97,6 +140,11 @@ class DeviceLimitController:
                         _LOGGER.info("Limit action: %s %s=%s crossed %s → turn on %s", deveui, key, val, limit, target)
                     elif c.get("auto_off"):
                         self._turn("turn_off", target)
+                if over and c.get("notify"):                   # notify on the crossing (not on clear)
+                    try:
+                        self._notify(rt, key, c, val, limit)
+                    except Exception:  # noqa: BLE001
+                        _LOGGER.debug("limit notify failed for %s %s", deveui, key, exc_info=True)
         # expose which readings are over on the role, for the card's colour / animation
         rt.meta["_limit_over"] = [k for k, v in over_now.items() if v]
         if publish:

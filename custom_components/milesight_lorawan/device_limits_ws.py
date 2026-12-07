@@ -52,7 +52,22 @@ async def ws_set(hass: HomeAssistant, connection, msg: dict) -> None:
     connection.send_result(msg["id"], {"ok": True, "deveui": msg["deveui"], "limits": cfg})
 
 
-DEVICE_LIMITS_WS = (ws_get, ws_set)
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/device_limits/notify_targets"})
+@websocket_api.async_response
+async def ws_notify_targets(hass: HomeAssistant, connection, msg: dict) -> None:
+    """The notify choices the card's ⚙ panel offers: persistent notice, the on-call person (if a rota/primary is
+    set), and every notify.<service> Home Assistant knows (the mobile apps, e-mail, etc.)."""
+    services = sorted(f"notify.{s}" for s in (hass.services.async_services().get("notify") or {}))
+    oncall = False
+    for hub in (hass.data.get(DOMAIN, {}).get("hubs") or {}).values():
+        cfg = getattr(getattr(hub, "alerts", None), "cfg", None)
+        if cfg is not None and getattr(cfg, "enabled", False):
+            oncall = True
+            break
+    connection.send_result(msg["id"], {"services": services, "oncall": oncall})
+
+
+DEVICE_LIMITS_WS = (ws_get, ws_set, ws_notify_targets)
 
 
 def register(hass: HomeAssistant) -> None:

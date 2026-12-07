@@ -38,6 +38,9 @@ def clean_one(raw: Any) -> dict | None:
     act = raw.get("action")
     if isinstance(act, str) and act.strip():
         out["action"] = act.strip()[:255]
+    notify = raw.get("notify")
+    if isinstance(notify, str) and notify.strip():
+        out["notify"] = notify.strip()[:255]           # "persistent", "oncall", or a "notify.<service>" target
     if raw.get("auto_off"):
         out["auto_off"] = True
     hy = _num(raw.get("hysteresis"))

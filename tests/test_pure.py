@@ -1739,6 +1739,11 @@ def test_device_limits():
     assert "bad" not in cfg and "empty" not in cfg
     assert dl.clean_one({"limit": 5}) == {"limit": 5.0, "direction": "above"}
     assert dl.clean_one({}) is None and dl.clean_device_limits({}) is None and dl.clean_device_limits("x") is None
+    # notify target rides along: a persistent notice, the on-call person, or a specific notify.<service>
+    assert dl.clean_one({"limit": 8, "notify": "persistent"})["notify"] == "persistent"
+    assert dl.clean_one({"limit": 8, "notify": " oncall "})["notify"] == "oncall"
+    assert dl.clean_one({"limit": 8, "notify": "notify.mobile_app_juan"})["notify"] == "notify.mobile_app_juan"
+    assert "notify" not in dl.clean_one({"limit": 8, "notify": ""})   # blank → no notify
 
 
 def test_load_tracker():

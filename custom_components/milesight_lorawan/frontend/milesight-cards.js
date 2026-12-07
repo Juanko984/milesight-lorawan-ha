@@ -455,9 +455,19 @@
       const d = {};
       for (const k in (limits || {})) d[k] = Object.assign({}, limits[k]);
       d.__auto_off = Object.keys(limits || {}).some((k) => limits[k] && limits[k].auto_off);
+      d.__notify = "";
+      for (const k in (limits || {})) { if (limits[k] && limits[k].notify) { d.__notify = limits[k].notify; break; } }
       card._ldrafts[dev] = d;
     }
     return card._ldrafts[dev];
+  }
+  // the notify choices (persistent / on-call / each notify.<service>), fetched once per card and cached
+  function ensureNotifyTargets(card) {
+    if (card._ntargets !== undefined || !card._hass) return;
+    card._ntargets = null;                                 // loading
+    card._hass.callWS({ type: "milesight_lorawan/device_limits/notify_targets" })
+      .then((r) => { card._ntargets = r || { services: [], oncall: false }; card._render(); })
+      .catch(() => { card._ntargets = { services: [], oncall: false }; });
   }
   function limitGearBtn(card, dev) {
     if (!dev) return null;
@@ -473,6 +483,7 @@
       const one = { limit: Number(r.limit), direction: r.direction === "below" ? "below" : "above" };
       if (r.action) one.action = r.action;
       if (d.__auto_off) one.auto_off = true;
+      if (d.__notify) one.notify = d.__notify;
       if (r.unit) one.unit = r.unit;
       if (r.label) one.label = r.label;
       out[key] = one;
@@ -485,9 +496,13 @@
     setTimeout(() => { card._lmsg = null; card._render(); }, 5000);
   }
   // readings: [{key, label, unit}]  — limits: the role's injected a.limits object (may be null)
+  // Renders a centred pop-up modal (overlay escapes the card via position:fixed) with a row per reading plus a
+  // device-level "notify when crossed" choice and the shared auto-off.
   function limitEditor(card, dev, readings, limits) {
     const d = limitDraft(card, dev, limits);
+    ensureNotifyTargets(card);
     const tgts = limitTargets(card._hass), dlId = "ltg-" + String(dev || "x").replace(/[^a-z0-9]/gi, "");
+    const close = () => { card._ledit = null; delete (card._ldrafts || {})[dev]; card._render(); };
     const setR = (key, field, val, m) => {
       const r = d[key] || (d[key] = {});
       if (val === "" || val == null) delete r[field]; else r[field] = val;
@@ -512,17 +527,41 @@
         h("label", { class: "lf lf-a" }, [h("span", {}, "→ turn on"), inp]),
       ]);
     });
-    return h("div", { class: "leditor" }, [
-      h("div", { class: "lhelp" }, "Set a limit to colour the reading when it's crossed, and (optionally) turn on a siren, relay or light. Each limit also becomes a number entity your automations can follow."),
-      h("div", {}, rows),
-      h("datalist", { id: dlId }, tgts.map((id) => h("option", { value: id }))),
-      h("label", { class: "loff" }, [h("input", { type: "checkbox", checked: !!d.__auto_off,
-        onchange: (e) => { d.__auto_off = e.target.checked; } }), " Turn the action back off when the reading clears the limit"]),
-      h("div", { class: "lbtns" }, [
+    // device-level notify choice
+    const nt = card._ntargets, loading = nt === null;
+    const svcList = (nt && nt.services) || [];
+    const nOpts = [h("option", { value: "", selected: !d.__notify }, "No notification"),
+      h("option", { value: "persistent", selected: d.__notify === "persistent" }, "Persistent notification (in Home Assistant)")];
+    if (nt && nt.oncall) nOpts.push(h("option", { value: "oncall", selected: d.__notify === "oncall" }, "On-call person"));
+    svcList.forEach((s) => nOpts.push(h("option", { value: s, selected: d.__notify === s }, "Notify " + s.replace(/^notify\./, ""))));
+    if (d.__notify && d.__notify.indexOf("notify.") === 0 && svcList.indexOf(d.__notify) === -1)
+      nOpts.push(h("option", { value: d.__notify, selected: true }, "Notify " + d.__notify.replace(/^notify\./, "")));
+    const notifyRow = h("label", { class: "lnrow" }, [
+      h("span", {}, "Notify when a limit is crossed"),
+      h("select", { class: "lsel lselwide", onchange: (e) => { d.__notify = e.target.value; } }, nOpts),
+      loading ? h("i", { class: "lnhint" }, "loading notify targets…") : null,
+    ].filter(Boolean));
+
+    const panel = h("div", { class: "lmpanel", onclick: (e) => e.stopPropagation() }, [
+      h("div", { class: "lmhead" }, [h("div", { class: "lmtitle" }, "Limits, actions & alerts"),
+        h("button", { class: "lmx", title: "Close", onclick: close }, [h("ha-icon", { icon: "mdi:close" })])]),
+      h("div", { class: "lmbody" }, [
+        h("div", { class: "lhelp" }, "Set a limit to colour the reading when it's crossed and (optionally) turn on a siren, relay or light. Each limit also becomes a number entity your automations can follow."),
+        h("div", {}, rows),
+        h("datalist", { id: dlId }, tgts.map((id) => h("option", { value: id }))),
+        notifyRow,
+        h("label", { class: "loff" }, [h("input", { type: "checkbox", checked: !!d.__auto_off,
+          onchange: (e) => { d.__auto_off = e.target.checked; } }), " Turn the action back off when the reading clears the limit"]),
+      ]),
+      h("div", { class: "lmfoot" }, [
         h("button", { class: "scbtnp primary", onclick: () => limitSave(card, dev) }, "Save"),
-        h("button", { class: "scbtnp", onclick: () => { card._ledit = null; delete (card._ldrafts || {})[dev]; card._render(); } }, "Cancel"),
+        h("button", { class: "scbtnp", onclick: close }, "Cancel"),
       ]),
     ]);
+    const overlay = h("div", { class: "loverlay", tabindex: "-1", onclick: close,
+      onkeydown: (e) => { if (e.key === "Escape") close(); } }, [panel]);
+    setTimeout(() => { try { overlay.focus(); } catch (e) { /* not mounted */ } }, 0);
+    return overlay;
   }
   const LIMIT_CSS = `
     .lgear{margin-left:6px;flex:0 0 auto;width:28px;height:28px;border-radius:8px;border:1px solid var(--ms-line);background:transparent;color:var(--ms-ink2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
@@ -539,12 +578,25 @@
     .lfi{width:100%;box-sizing:border-box;border:1px solid var(--ms-line);border-radius:8px;padding:6px 8px;font-size:13px;background:transparent;color:var(--ms-ink)}
     .lsel{border:1px solid var(--ms-line);border-radius:8px;padding:6px;font-size:12px;background:transparent;color:var(--ms-ink)}
     .lu{font-style:normal;font-size:11px;color:var(--ms-ink2)}
-    .loff{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ms-ink2);margin:4px 0 10px;cursor:pointer}
+    .loff{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ms-ink2);margin:4px 0 2px;cursor:pointer}
     .lbtns{display:flex;gap:8px}
     .lmsg{font-size:12px;color:var(--ms-good);margin-top:6px}
+    .lnrow{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--ms-ink2);margin:14px 0 12px}
+    .lnrow>span{font-weight:600;color:var(--ms-ink)}
+    .lselwide{width:100%;box-sizing:border-box;padding:8px}
+    .lnhint{font-style:normal;font-size:11px;color:var(--ms-ink2)}
     .scbtnp{border:1px solid var(--ms-line);border-radius:9px;padding:7px 14px;font-size:13px;font-weight:600;background:transparent;color:var(--ms-ink);cursor:pointer}
     .scbtnp.primary{background:var(--ms-accent);border-color:var(--ms-accent);color:#fff}
     @keyframes mslimitpulse{0%,100%{box-shadow:inset 0 0 0 1px var(--ms-bad)}50%{box-shadow:inset 0 0 0 1px var(--ms-bad),0 0 0 3px color-mix(in srgb,var(--ms-bad) 22%,transparent)}}
+    .loverlay{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;outline:none}
+    @keyframes mslmpop{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+    .lmpanel{background:var(--card-background-color,#1f1f22);color:var(--ms-ink);border:1px solid var(--ms-line);border-radius:16px;max-width:520px;width:100%;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 24px 70px rgba(0,0,0,.55);animation:mslmpop .14s ease-out}
+    .lmhead{display:flex;align-items:center;gap:10px;padding:15px 18px;border-bottom:1px solid var(--ms-line);flex:0 0 auto}
+    .lmtitle{font-size:16px;font-weight:700;flex:1 1 auto;color:var(--ms-ink)}
+    .lmx{flex:0 0 auto;width:30px;height:30px;border-radius:8px;border:1px solid var(--ms-line);background:transparent;color:var(--ms-ink2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+    .lmx:hover{color:var(--ms-ink);border-color:color-mix(in srgb,var(--ms-ink) 25%,transparent)} .lmx ha-icon{--mdc-icon-size:18px}
+    .lmbody{padding:16px 18px;overflow:auto;flex:1 1 auto}
+    .lmfoot{display:flex;gap:8px;padding:13px 18px;border-top:1px solid var(--ms-line);flex:0 0 auto}
   `;
 
   // ================================================================ trendline (threshold flash + day min/max)
