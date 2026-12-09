@@ -3177,9 +3177,10 @@ class DeviceRuntime:
         if snd is not None:
             v["sound_monitor"] = snd["level"]
             self.attrs["sound_monitor"] = snd
-            if snd["flowing"]:                      # flag for the "water left running" alert
+            if snd["flowing"]:                      # flag for the "water left running" / noise alert (framed by purpose)
                 v["sound_flow"] = {"db": snd["level"], "minutes": round(snd["flow_s"] / 60, 1),
-                                   "alert": snd["alert"], "limit_min": snd["minutes"]}
+                                   "alert": snd["alert"], "limit_min": snd["minutes"],
+                                   "noise": "noise" in (self._pkey or "")}
         height = float(self._opt(CONF_INSTALL_HEIGHT_MM, 0) or 0)
         if "em400" in self.model.features and height > 0 and isinstance(v.get("distance"), (int, float)):
             # distance = sensor to surface; full when the surface reaches the sensor

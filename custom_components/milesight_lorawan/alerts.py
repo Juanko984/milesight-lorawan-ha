@@ -555,6 +555,10 @@ _SOIL_ALERT = {   # soil breach key -> (what, which direction is the problem the
 def _sensor_alerts(name: str, deveui: str, v: dict[str, Any], where: str) -> dict[str, dict]:
     """Alerts from the air-quality / weather / vibration / soil sensor widgets (flags set by the role sensors)."""
     out: dict[str, dict] = {}
+    # A temperature probe or vibration sensor can be fitted to very different things; when the device carries a
+    # purpose, route those two alerts to the purpose's category so they land on the right dashboard / escalation
+    # bucket (a non-cold-chain probe shouldn't page the cold-chain rota). No purpose → the default category stands.
+    pcat = GROUP_CATEGORY.get(v.get("purpose_group") or "", None)
 
     def add(key: str, title: str, message: str, category: str, severity: str = "warning") -> None:
         out[f"{deveui}:{key}"] = {"title": f"{title} – {name}", "message": message,
@@ -581,18 +585,24 @@ def _sensor_alerts(name: str, deveui: str, v: dict[str, Any], where: str) -> dic
     if cap:
         add("over_capacity", "Over capacity",
             f"{where}: {_num(cap.get('inside'))} people inside (capacity {_num(cap.get('capacity'))}).", "building")
-    # WS302 sound — water / tap left running (continuous flow above the quiet baseline past the set time)
+    # WS302 sound — framed by the device's purpose: a rental/workplace noise monitor raises a noise/nuisance alert,
+    # a washroom/flow sensor raises "water left running". (A WS302 set to rental_noise is not a tap.)
     sf = v.get("sound_flow")
     if sf and sf.get("alert"):
-        add("sound_flow", "Water left running",
-            f"{where}: continuous water flow for {_num(sf.get('minutes'))} min "
-            f"(over {_num(sf.get('limit_min'))} min) – check for a tap or cistern left running.", "facilities")
+        if sf.get("noise"):
+            add("sound_flow", "Noise / nuisance",
+                f"{where}: loud for {_num(sf.get('minutes'))} min "
+                f"(over {_num(sf.get('limit_min'))} min) – possible party or disturbance.", "facilities")
+        else:
+            add("sound_flow", "Water left running",
+                f"{where}: continuous water flow for {_num(sf.get('minutes'))} min "
+                f"(over {_num(sf.get('limit_min'))} min) – check for a tap or cistern left running.", "facilities")
     # Vibration — ISO 10816 zone C (unsatisfactory) / zone D (unacceptable)
     vib = v.get("vib_alert")
     if vib:
         add("vibration", f"Vibration {vib.get('verdict') or vib.get('zone')}",
             f"{where}: worst axis {vib.get('axis')} at {_num(vib.get('value'))} mm/s "
-            f"(ISO zone {vib.get('zone')}) – inspect the machine.", "pumps",
+            f"(ISO zone {vib.get('zone')}) – inspect the machine.", pcat or "pumps",
             severity="critical" if vib.get("zone") == "D" else "warning")
     # Soil — dry / pH out of band / salinity high
     for b in v.get("soil_breaches") or []:
@@ -610,7 +620,7 @@ def _sensor_alerts(name: str, deveui: str, v: dict[str, Any], where: str) -> dic
         tone = b.get("tone")
         title = {"high": "Temperature high", "low": "Temperature low"}.get(tone, "Temperature changing fast")
         add(f"temp_{str(b.get('label', '')).lower().replace(' ', '_') or 'probe'}", title,
-            f"{where}: {b.get('label')} {_num(b.get('value'))} °C – {b.get('badge')}.", "cold_chain",
+            f"{where}: {b.get('label')} {_num(b.get('value'))} °C – {b.get('badge')}.", pcat or "cold_chain",
             severity="critical" if tone in ("high", "low") else "warning")
     if v.get("probe_tilt"):
         add("probe_tilt", "Probe tilted", f"{where}: the probe has been tilted or knocked.", "cold_chain")

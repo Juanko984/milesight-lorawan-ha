@@ -2,6 +2,23 @@
 
 All notable changes to this integration. Versions follow the GitHub releases / HACS updates.
 
+## 0.209.0
+- **Alert audit — every device alert checked against purpose.** Following the WS302 fix, all device alerts were
+  reviewed so none describe the wrong thing for how a device is fitted. The purpose-driven alerts (openings,
+  cold chain, loads, bins, flood, buttons …) were already framed by purpose; the sensor alerts (air, weather,
+  vibration, soil, temperature, supplies …) are worded neutrally and fire only for the sensor that produces them.
+- **Temperature-probe and vibration alerts now route by purpose.** These two sensors can be fitted to very
+  different things, so when the device carries a purpose their alert lands on that purpose's dashboard / escalation
+  bucket (a rack-temperature probe on a Security purpose no longer pages the cold-chain rota). With no purpose set,
+  the previous default category (cold chain / pumps) is unchanged.
+
+## 0.208.0
+- **Fix: a WS302's alert now matches its purpose.** A sound sensor fitted to a rental (or any "noise / nuisance"
+  purpose) was raising "Water left running – check for a tap or cistern" — a washroom/flow message — when it
+  detected a sustained loud period. It now raises "Noise / nuisance – possible party or disturbance" instead; the
+  "water left running" wording is reserved for washroom/flow-purpose sensors. (The card already showed the right
+  wording; this brings the alert and notification into line.)
+
 ## 0.207.0
 - **The pop-up dialog + notify now cover every widget.** The weather card and the WS button-panel ("button
   actions") editor open in the same centred modal as the sensor widgets, and the weather card gained the same

@@ -1133,10 +1133,20 @@ def test_alert_escalation():
     assert sa["m2:air_co₂"]["category"] == "building" and "over 1000 ppm" in sa["m2:air_co₂"]["message"]
     assert sa["m2:wx_wind"]["severity"] == "critical" and sa["m2:wx_wind"]["title"].startswith("Gale")
     assert sa["m2:vibration"]["severity"] == "critical" and sa["m2:vibration"]["category"] == "pumps"
+    # a temp probe / vibration sensor fitted to a non-default purpose routes to that purpose's category
+    pc = alr.device_alerts("Server room", "s1", {"purpose_group": "security",
+        "vib_alert": {"zone": "C", "value": 5.1, "axis": "X"},
+        "temp_breaches": [{"tone": "high", "label": "Rack", "value": 41, "badge": "Above 35 °C"}]})
+    assert pc["s1:vibration"]["category"] == "security" and pc["s1:temp_rack"]["category"] == "security"
     assert sa["m2:soil_ph"]["category"] == "irrigation" and "too acidic" in sa["m2:soil_ph"]["message"]
     assert alr.device_alerts("ok", "o", {"air_breaches": [], "soil_breaches": []}) == {}   # no breaches → nothing
     wf = alr.device_alerts("Gents WC", "w3", {"sound_flow": {"db": 61, "minutes": 12, "alert": True, "limit_min": 5}}, "Block C")
     assert wf["w3:sound_flow"]["category"] == "facilities" and "left running" in wf["w3:sound_flow"]["message"]
+    assert wf["w3:sound_flow"]["title"].startswith("Water left running")
+    # a rental / workplace noise monitor (purpose carries noise:true) is framed as a disturbance, not a running tap
+    nz = alr.device_alerts("Unit 4", "w4", {"sound_flow": {"db": 72, "minutes": 18, "alert": True, "limit_min": 5, "noise": True}}, "Rental Unit")
+    assert nz["w4:sound_flow"]["title"].startswith("Noise / nuisance") and "party or disturbance" in nz["w4:sound_flow"]["message"]
+    assert "water" not in nz["w4:sound_flow"]["message"].lower()
     assert alr.device_alerts("q", "q", {"sound_flow": {"alert": False}}) == {}   # flowing but under the time → no alert
     oc = alr.device_alerts("Main entrance", "e1", {"capacity_alert": {"inside": 62, "capacity": 50}}, "Lobby")
     assert oc["e1:over_capacity"]["category"] == "building" and "62 people inside" in oc["e1:over_capacity"]["message"]
